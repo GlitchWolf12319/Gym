@@ -2083,8 +2083,11 @@ function App() {
 
   const applyCustomSchedule = () => {
     if (confirm('Are you sure you want to reset your schedule? This will remove the current program.')) {
+      const todayStr = format(new Date(), 'yyyy-MM-dd');
       setSelectedProgramId(null);
       setWeakpointFocus(null);
+      setCustomScheduleStartDate(todayStr);
+      setProgramStartDate(todayStr);
       
       const newSchedule: WeeklySchedule = {};
       for (let i = 1; i <= programDuration; i++) {
@@ -2094,6 +2097,8 @@ function App() {
       setSchedule(newSchedule);
       localStorage.removeItem('sovereign_selected_program_id');
       localStorage.removeItem('sovereign_weakpoint_focus');
+      localStorage.setItem('sovereign_custom_schedule_start_date', todayStr);
+      localStorage.setItem('sovereign_program_start_date', todayStr);
       localStorage.setItem('sovereign_schedule', JSON.stringify(newSchedule));
       setIsProtocolDropdownOpen(false);
       triggerCloudSync();
@@ -2279,8 +2284,8 @@ function App() {
       </div>
 
       {/* Top Navigation */}
-      <nav className="fixed top-0 w-full z-50 border-b border-primary-container/15 bg-background/80 backdrop-blur-xl flex justify-between items-center px-4 md:px-8 py-4">
-        <div className="text-sm md:text-2xl font-bold  text-primary-container glow-text-primary font-sans font-semibold ">
+      <nav className="fixed top-0 w-full z-50 border-b border-primary-container/15 bg-background/80 backdrop-blur-xl flex justify-between items-center px-3 sm:px-4 md:px-8 py-3 md:py-4">
+        <div className="text-sm sm:text-xl md:text-2xl font-bold text-primary-container glow-text-primary font-sans font-semibold truncate mr-2">
           THE WOLF PROTOCOL
         </div>
         <div className="flex items-center gap-4">
@@ -2399,50 +2404,50 @@ function App() {
           </aside>
 
           {/* Main Content */}
-          <main className="md:ml-64 pt-20 md:pt-24 pb-32 md:pb-12 px-4 md:px-8">
+          <main className="md:ml-64 pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 md:px-8">
         <div className="max-w-6xl mx-auto space-y-4 md:space-y-12">
           {activeTab === 'Daily Quest' && (
-            <div className="space-y-6">
+            <div className="space-y-4 sm:space-y-6">
               {isRestDay ? (
-                <div className="flex flex-col items-center justify-center py-20 border border-dashed border-emerald-500/20 bg-surface-container-low/20 rounded-3xl">
-                  <Shield className="w-16 h-16 text-emerald-500/20 mb-4" />
+                <div className="flex flex-col items-center justify-center py-16 sm:py-20 px-4 text-center border border-dashed border-emerald-500/20 bg-surface-container-low/20 rounded-3xl">
+                  <Shield className="w-14 h-14 sm:w-16 sm:h-16 text-emerald-500/20 mb-4" />
                   <h3 className="font-sans font-semibold text-lg font-bold text-emerald-400">Rest Day Active</h3>
                   <p className="text-sm text-on-surface-variant/60 mt-2">No objectives assigned for this cycle.</p>
                   <button 
                     onClick={() => setActiveTab('Schedule')}
-                    className="mt-6 text-emerald-400 font-sans font-semibold text-sm font-bold hover:underline"
+                    className="mt-6 text-emerald-400 font-sans font-semibold text-sm font-bold hover:underline min-h-[40px] px-4"
                   >
                     Modify Schedule
                   </button>
                 </div>
               ) : (
-                <div className="space-y-8">
+                <div className="space-y-5 sm:space-y-8">
                   {/* Daily Objectives Info Box */}
-                  <div className="bg-primary-container/5 border border-primary-container/20 p-6 relative overflow-hidden group flame-purple mb-6">
-                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
-                      <Activity className="w-16 h-16 text-primary-container" />
+                  <div className="bg-primary-container/5 border border-primary-container/20 p-4 md:p-6 relative overflow-hidden group flame-purple mb-4 sm:mb-6">
+                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500 pointer-events-none">
+                      <Activity className="w-12 h-12 md:w-16 md:h-16 text-primary-container" />
                     </div>
-                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 md:gap-6">
                       
                       <div className="flex flex-col">
-                        <div className="font-label text-xs text-primary-container tracking-[0.3em] mb-1">Daily Quest</div>
-                        <h3 className="font-sans font-semibold text-2xl font-bold text-on-surface flex items-center gap-3">
-                          <Bolt className="w-6 h-6 text-primary-container" />
+                        <div className="font-label text-[11px] sm:text-xs text-primary-container tracking-[0.3em] mb-1">Daily Quest</div>
+                        <h3 className="font-sans font-semibold text-xl sm:text-2xl font-bold text-on-surface flex items-center gap-2.5 sm:gap-3">
+                          <Bolt className="w-5 h-5 sm:w-6 sm:h-6 text-primary-container shrink-0" />
                           Today's Workout
                         </h3>
                         {selectedProgramId && PROGRAMS.find(p => p.id === selectedProgramId)?.dayLabels?.[getProgramCurrentDay()] && (
-                          <div className="mt-1 font-label text-sm text-on-surface-variant opacity-70">
+                          <div className="mt-1 font-label text-xs sm:text-sm text-on-surface-variant opacity-80">
                             {PROGRAMS.find(p => p.id === selectedProgramId)?.dayLabels?.[getProgramCurrentDay()]}
                           </div>
                         )}
                       </div>
                       
-                      <div className="flex items-center gap-4">
-                        <div className="flex flex-col items-end text-right">
+                      <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 w-full md:w-auto bg-background/40 md:bg-transparent p-3 md:p-0 rounded-xl border border-white/5 md:border-0">
+                        <div className="flex flex-col items-start md:items-end text-left md:text-right min-w-0">
                           <div className={`font-sans font-semibold text-sm ${cardioCompleted ? 'text-primary-container line-through' : 'text-on-surface'}`}>
                             Treadmill Protocol
                           </div>
-                          <div className="font-label text-[10px] text-on-surface-variant tracking-[0.1em]">
+                          <div className="font-label text-[10px] text-on-surface-variant tracking-[0.08em]">
                             30-45 Min LISS / HIIT
                           </div>
                         </div>
@@ -2454,7 +2459,7 @@ function App() {
                             setCardioCompleted(!cardioCompleted); 
                             triggerCloudSync();
                           }}
-                          className={`rounded-xl border px-4 py-2 font-sans font-semibold text-xs font-bold transition-all ${
+                          className={`rounded-xl border px-3.5 py-2 font-sans font-semibold text-xs font-bold transition-all shrink-0 min-h-[40px] ${
                             cardioCompleted 
                               ? 'bg-primary-container/20 text-primary-container border-primary-container/50' 
                               : 'bg-surface-container-high text-on-surface border-white/5 hover:bg-primary-container/10'
@@ -2489,28 +2494,28 @@ function App() {
                             >
                               {/* Header / Summary (Always visible) */}
                               <div 
-                                className="p-3 md:p-4 flex items-center justify-between cursor-pointer"
+                                className="p-3 md:p-4 flex items-center justify-between gap-2 cursor-pointer"
                                 onClick={() => toggleExpandedExercise(item.id)}
                               >
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                                   <ExerciseVisual name={item.name} target={item.target} onVideoClick={setActiveVideoUrl} />
-                                  <div className="flex flex-col gap-1">
-                                    <div className={`font-sans font-semibold font-bold text-sm md:text-base flex items-center gap-2 ${item.completed ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>
-                                      {item.name}
+                                  <div className="flex flex-col gap-0.5 sm:gap-1 min-w-0">
+                                    <div className={`font-sans font-semibold font-bold text-sm md:text-base flex items-center gap-1.5 leading-snug ${item.completed ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>
+                                      <span className="break-words">{item.name}</span>
                                       {!item.completed && getOverloadSuggestion(item.name) && (
-                                        <TrendingUp className="w-3 h-3 text-primary-container animate-pulse" />
+                                        <TrendingUp className="w-3.5 h-3.5 text-primary-container animate-pulse shrink-0" />
                                       )}
                                     </div>
-                                    <div className="font-label text-xs text-on-surface-variant tracking-[0.1em]">
+                                    <div className="font-label text-[11px] sm:text-xs text-on-surface-variant tracking-[0.06em]">
                                       {item.target} | {item.sets} Sets
                                     </div>
                                   </div>
                                 </div>
                                 
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                                   <button 
                                     onClick={(e) => { e.stopPropagation(); toggleComplete(item.id); }}
-                                    className={`flex items-center justify-center w-8 h-8 md:w-10 md:h-10 rounded-xl transition-all ${
+                                    className={`flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl transition-all ${
                                       item.completed 
                                         ? 'bg-primary-container text-on-primary-container shadow-[0_0_15px_rgba(0,229,255,0.4)]' 
                                         : 'border border-primary-container/30 bg-primary-container/5 hover:bg-primary-container/20'
@@ -2752,21 +2757,23 @@ function App() {
               initial={{ opacity: 0.85 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.1, ease: 'easeOut' }}
-              className="max-w-6xl mx-auto space-y-8"
+              className="max-w-6xl mx-auto space-y-5 sm:space-y-8"
             >
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-white/5 pb-6 gap-6">
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-white/5 pb-5 sm:pb-6 gap-4 sm:gap-6">
                 <div>
-                  <span className="font-label text-primary-container text-sm tracking-[0.4em] ">Protocol Planning</span>
-                  <h1 className="font-sans font-semibold text-3xl md:text-5xl font-bold text-on-surface   mt-2">Training Schedule</h1>
+                  <span className="font-label text-primary-container text-xs sm:text-sm tracking-[0.3em] sm:tracking-[0.4em]">Protocol Planning</span>
+                  <h1 className="font-sans font-semibold text-2xl sm:text-3xl md:text-5xl font-bold text-on-surface mt-1.5 sm:mt-2">Training Schedule</h1>
                 </div>
-                <div className="relative">
+                <div className="relative w-full md:w-auto">
                   <button 
                     onClick={() => setIsProtocolDropdownOpen(!isProtocolDropdownOpen)}
-                    className="bg-primary-container/10 text-primary-container border border-primary-container/30 px-6 py-3 font-sans font-semibold text-sm font-bold   hover:bg-primary-container/20 transition-all flex items-center gap-2"
+                    className="w-full md:w-auto justify-between md:justify-center bg-primary-container/10 text-primary-container border border-primary-container/30 px-4 sm:px-6 py-3 font-sans font-semibold text-sm font-bold hover:bg-primary-container/20 transition-all flex items-center gap-2 min-h-[44px]"
                   >
-                    <Rocket className="w-4 h-4" />
-                    {selectedProgramId ? PROGRAMS.find(p => p.id === selectedProgramId)?.name : 'Select Program'}
-                    <ChevronDown className={`w-4 h-4 transition-transform ${isProtocolDropdownOpen ? 'rotate-180' : ''}`} />
+                    <span className="flex items-center gap-2 truncate">
+                      <Rocket className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{selectedProgramId ? PROGRAMS.find(p => p.id === selectedProgramId)?.name : 'Select Program'}</span>
+                    </span>
+                    <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isProtocolDropdownOpen ? 'rotate-180' : ''}`} />
                   </button>
                   
                   <AnimatePresence>
@@ -2775,7 +2782,7 @@ function App() {
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: 10 }}
-                        className="absolute top-full right-0 mt-2 w-64 bg-surface-container-high border border-outline-variant shadow-2xl z-50 overflow-hidden"
+                        className="absolute top-full left-0 md:left-auto right-0 mt-2 w-full md:w-64 bg-surface-container-high border border-outline-variant shadow-2xl z-50 overflow-hidden"
                       >
                         {PROGRAMS.map(program => (
                           <button 
@@ -2784,7 +2791,7 @@ function App() {
                               setIsProgramModalOpen(true);
                               setIsProtocolDropdownOpen(false);
                             }}
-                            className="w-full text-left px-4 py-3 font-sans font-semibold text-sm font-bold   hover:bg-primary-container/10 transition-all border-b border-outline-variant/50 flex justify-between items-center"
+                            className="w-full text-left px-4 py-3 font-sans font-semibold text-sm font-bold hover:bg-primary-container/10 transition-all border-b border-outline-variant/50 flex justify-between items-center"
                           >
                             {program.name}
                             <ChevronRight className="w-3 h-3" />
@@ -2797,29 +2804,29 @@ function App() {
               </div>
 
               {selectedProgramId ? (
-                <div className="space-y-8">
+                <div className="space-y-5 sm:space-y-8">
                   {/* Active Program Info */}
-                  <div className="bg-primary-container/5 border border-primary-container/20 p-6 relative overflow-hidden group flame-purple">
-                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
-                      <Rocket className="w-16 h-16 text-primary-container" />
+                  <div className="bg-primary-container/5 border border-primary-container/20 p-4 md:p-6 relative overflow-hidden group flame-purple">
+                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500 pointer-events-none">
+                      <Rocket className="w-12 h-12 md:w-16 md:h-16 text-primary-container" />
                     </div>
-                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-                      <div>
-                        <div className="font-label text-xs text-primary-container  tracking-[0.3em] mb-1">Active Program</div>
-                        <h3 className="font-sans font-semibold text-2xl font-bold text-on-surface  ">
+                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 md:gap-6">
+                      <div className="min-w-0">
+                        <div className="font-label text-xs text-primary-container tracking-[0.3em] mb-1">Active Program</div>
+                        <h3 className="font-sans font-semibold text-xl sm:text-2xl font-bold text-on-surface">
                           {PROGRAMS.find(p => p.id === selectedProgramId)?.name}
                         </h3>
-                        <p className="text-sm text-on-surface-variant   mt-1 opacity-70">
-                          Current Week: {getProgramCurrentCycle()} / {PROGRAMS.find(p => p.id === selectedProgramId)?.totalWeeks}
-                          <span className="ml-4">Remaining: {PROGRAMS.find(p => p.id === selectedProgramId)?.totalWeeks! - getProgramCurrentCycle() + 1} Weeks</span>
-                          {weakpointFocus && <span className="ml-4 text-primary-container">Weakpoint: {weakpointFocus}</span>}
-                        </p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-on-surface-variant mt-1.5 opacity-80">
+                          <span>Current Week: {getProgramCurrentCycle()} / {PROGRAMS.find(p => p.id === selectedProgramId)?.totalWeeks}</span>
+                          <span>Remaining: {PROGRAMS.find(p => p.id === selectedProgramId)?.totalWeeks! - getProgramCurrentCycle() + 1} Weeks</span>
+                          {weakpointFocus && <span className="text-primary-container font-semibold">Weakpoint: {weakpointFocus}</span>}
+                        </div>
                       </div>
                       <div className="flex gap-3">
                         {PROGRAMS.find(p => p.id === selectedProgramId)?.weakpointOptions && (
                           <button 
                             onClick={() => setIsWeakpointModalOpen(true)}
-                            className="bg-surface-container-high rounded-2xlest text-on-surface border border-white/5 px-4 py-2 font-sans font-semibold text-xs font-bold   hover:bg-primary-container/10 transition-all"
+                            className="bg-surface-container-high rounded-xl text-on-surface border border-white/5 px-4 py-2 font-sans font-semibold text-xs font-bold hover:bg-primary-container/10 transition-all min-h-[38px]"
                           >
                             Adjust Weakpoint
                           </button>
@@ -2860,7 +2867,7 @@ function App() {
 
                       <div className="grid grid-cols-7 gap-px bg-outline-variant/10 border border-white/5">
                         {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, idx) => (
-                          <div key={idx} className="bg-surface-container-low rounded-2xl p-1 md:p-2 text-center font-label text-xs text-on-surface-variant border-b border-white/5">
+                          <div key={idx} className="bg-surface-container-low p-1.5 md:p-2 text-center font-label text-[11px] sm:text-xs text-on-surface-variant border-b border-white/5">
                             {d}
                           </div>
                         ))}
@@ -2929,16 +2936,16 @@ function App() {
                               <button
                                 key={i}
                                 onClick={() => setSelectedScheduleDate(isSelected ? null : day)}
-                                className={`relative h-14 md:h-24 p-1 md:p-2 transition-all hover:z-10 ${
+                                className={`relative h-12 sm:h-16 md:h-24 p-1 md:p-2 transition-all hover:z-10 ${
                                   isCurrentMonth ? 'bg-surface-container-low' : 'bg-surface-container-low/30 opacity-30'
                                 } ${isSelected ? 'ring-2 ring-primary-container ring-inset z-10' : ''} border-r border-b border-white/5 overflow-hidden flex flex-col items-center`}
                               >
                                 <div className="flex justify-between items-start w-full">
-                                  <span className={`font-mono text-xs md:text-sm ${isToday ? 'text-primary-container font-bold' : 'text-on-surface-variant'}`}>
+                                  <span className={`font-mono text-[11px] sm:text-xs md:text-sm ${isToday ? 'text-primary-container font-bold' : 'text-on-surface-variant'}`}>
                                     {format(day, 'd')}
                                   </span>
                                   {isInProgram && isCurrentMonth && (
-                                    <span className={`text-[6px] text-primary-container font-bold`}>
+                                    <span className="text-[9px] sm:text-[10px] text-primary-container font-bold leading-none">
                                       W{weekNum}
                                     </span>
                                   )}
@@ -2969,9 +2976,9 @@ function App() {
                           exit={{ opacity: 0, height: 0 }}
                           className="overflow-hidden"
                         >
-                          <div className="bg-surface-container-low p-6 border border-white/5 border-t-primary-container/30">
+                          <div className="bg-surface-container-low p-4 md:p-6 border border-white/5 border-t-primary-container/30">
                             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-                              <h3 className="font-sans font-semibold text-lg font-bold text-primary-container">
+                              <h3 className="font-sans font-semibold text-base sm:text-lg font-bold text-primary-container">
                                 {format(selectedScheduleDate, 'EEEE, MMMM d')}
                               </h3>
                               <div className="flex items-center gap-2">
@@ -3167,11 +3174,11 @@ function App() {
                                                     </div>
                                                     <div className="flex gap-3">
                                                       <div className="text-right">
-                                                        <div className="text-[6px] text-on-surface-variant/50 leading-none mb-0.5">Weight</div>
+                                                        <div className="text-[10px] text-on-surface-variant/70 leading-none mb-0.5">Weight</div>
                                                         <div className="font-mono text-sm text-on-surface leading-none">{s.weight}</div>
                                                       </div>
                                                       <div className="text-right">
-                                                        <div className="text-[6px] text-on-surface-variant/50 leading-none mb-0.5">Reps</div>
+                                                        <div className="text-[10px] text-on-surface-variant/70 leading-none mb-0.5">Reps</div>
                                                         <div className="font-mono text-sm text-on-surface leading-none">{s.reps}</div>
                                                       </div>
                                                     </div>
@@ -3188,11 +3195,11 @@ function App() {
                                                 </div>
                                                 <div className="flex gap-3">
                                                   <div className="text-right">
-                                                    <div className="text-[6px] text-on-surface-variant/50 leading-none mb-0.5">Weight</div>
+                                                    <div className="text-[10px] text-on-surface-variant/70 leading-none mb-0.5">Weight</div>
                                                     <div className="font-mono text-sm text-on-surface leading-none">{ex.weight || '-'}</div>
                                                   </div>
                                                   <div className="text-right">
-                                                    <div className="text-[6px] text-on-surface-variant/50 leading-none mb-0.5">Reps</div>
+                                                    <div className="text-[10px] text-on-surface-variant/70 leading-none mb-0.5">Reps</div>
                                                     <div className="font-mono text-sm text-on-surface leading-none">{ex.reps || '-'}</div>
                                                   </div>
                                                 </div>
@@ -3228,7 +3235,7 @@ function App() {
               measurementUnit={measurementUnit}
               archive={archive}
               workout={workout}
-              programStartDate={programStartDate}
+              programStartDate={selectedProgramId ? programStartDate : customScheduleStartDate}
               cycleLength={(() => {
                 const prog = PROGRAMS.find(p => p.id === selectedProgramId);
                 return prog ? Object.keys(prog.dayLabels || {}).length : 7;
@@ -3994,6 +4001,7 @@ function App() {
                     className="bg-surface-container-high rounded-2xl p-6 border border-white/5 hover:border-primary-container/30 transition-all group cursor-pointer"
                     onClick={() => {
                       setPendingProgramId(program.id);
+                      setPendingStartDate(format(new Date(), 'yyyy-MM-dd'));
                       setIsProgramModalOpen(false);
                       setIsScheduleConfigModalOpen(true);
                     }}
@@ -4067,37 +4075,37 @@ function App() {
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
               className="relative w-full max-w-2xl bg-surface-container-low border border-primary-container/20 shadow-[0_0_50px_rgba(0,229,255,0.1)] overflow-hidden"
             >
-              <div className="p-8 border-b border-white/5 flex justify-between items-center">
+              <div className="p-4 sm:p-6 md:p-8 border-b border-white/5 flex justify-between items-center gap-3">
                 <div>
-                  <span className="font-label text-primary-container text-xs tracking-[0.4em] ">Configuration Matrix</span>
-                  <h2 className="font-sans font-semibold text-2xl font-bold text-on-surface   mt-1">Configure Split</h2>
-                  <p className="text-sm text-on-surface-variant   mt-2 opacity-60">Map your weekly schedule to the program protocols.</p>
+                  <span className="font-label text-primary-container text-xs tracking-[0.3em] sm:tracking-[0.4em]">Configuration Matrix</span>
+                  <h2 className="font-sans font-semibold text-xl sm:text-2xl font-bold text-on-surface mt-1">Configure Split</h2>
+                  <p className="text-xs sm:text-sm text-on-surface-variant mt-1.5 opacity-60">Map your weekly schedule to the program protocols.</p>
                 </div>
-                <button onClick={() => setIsScheduleConfigModalOpen(false)} className="text-on-surface-variant hover:text-on-surface">
+                <button onClick={() => setIsScheduleConfigModalOpen(false)} className="text-on-surface-variant hover:text-on-surface shrink-0">
                   <XCircle className="w-6 h-6" />
                 </button>
               </div>
-              <div className="p-8 space-y-6 max-h-[60vh] overflow-y-auto custom-scrollbar">
-                <div className="bg-surface-container-high p-6 rounded-2xl border border-white/5 space-y-4">
-                  <h3 className="font-sans font-semibold text-lg font-bold text-on-surface">Program Start Date</h3>
-                  <p className="text-sm text-on-surface-variant opacity-70">Select when this program begins. The schedule will be mapped from this date.</p>
+              <div className="p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6 max-h-[60vh] overflow-y-auto custom-scrollbar">
+                <div className="bg-surface-container-high p-4 sm:p-6 rounded-2xl border border-white/5 space-y-3 sm:space-y-4">
+                  <h3 className="font-sans font-semibold text-base sm:text-lg font-bold text-on-surface">Program Start Date</h3>
+                  <p className="text-xs sm:text-sm text-on-surface-variant opacity-70">Select when this program begins. The schedule will be mapped from this date.</p>
                   <input 
                     type="date" 
                     value={pendingStartDate}
                     onChange={(e) => setPendingStartDate(e.target.value)}
-                    className="w-full bg-surface-container-low border border-white/10 p-4 font-mono text-xl text-on-surface focus:border-primary-container outline-none transition-all"
+                    className="w-full bg-surface-container-low border border-white/10 p-3 sm:p-4 font-mono text-base sm:text-xl text-on-surface focus:border-primary-container outline-none transition-all"
                   />
                 </div>
                 
-                <div className="space-y-4">
-                  <h3 className="font-sans font-semibold text-lg font-bold text-on-surface">Day Mapping</h3>
+                <div className="space-y-3 sm:space-y-4">
+                  <h3 className="font-sans font-semibold text-base sm:text-lg font-bold text-on-surface">Day Mapping</h3>
                   {DAYS.map(day => {
                     const program = PROGRAMS.find(p => p.id === pendingProgramId);
                     const availableDays = program?.dayLabels ? Object.keys(program.dayLabels) : DAYS;
                     
                     return (
-                      <div key={day} className="flex items-center justify-between p-4 bg-surface-container-high border border-white/5">
-                        <span className="font-sans font-semibold text-sm font-bold text-on-surface ">{day}</span>
+                      <div key={day} className="flex items-center justify-between gap-3 p-3 sm:p-4 bg-surface-container-high border border-white/5">
+                        <span className="font-sans font-semibold text-xs sm:text-sm font-bold text-on-surface shrink-0">{day}</span>
                         <select 
                           value={dayMapping[day]}
                           onChange={(e) => {
@@ -4105,7 +4113,7 @@ function App() {
                             setDayMapping(newMapping);
                             localStorage.setItem('sovereign_day_mapping', JSON.stringify(newMapping));
                           }}
-                          className="bg-surface-container-low rounded-2xl border border-white/5 text-on-surface font-sans font-semibold text-sm   px-4 py-2 focus:outline-none focus:border-primary-container/50"
+                          className="max-w-[65%] bg-surface-container-low rounded-xl border border-white/5 text-on-surface font-sans font-semibold text-xs sm:text-sm px-3 py-2 focus:outline-none focus:border-primary-container/50 min-h-[38px]"
                         >
                           {availableDays.map(labelKey => (
                             <option key={labelKey} value={labelKey}>
@@ -4118,7 +4126,7 @@ function App() {
                   })}
                 </div>
               </div>
-              <div className="p-8 border-t border-white/5 flex justify-end">
+              <div className="p-4 sm:p-6 md:p-8 border-t border-white/5 flex justify-end">
                 <button 
                   onClick={() => {
                     const program = PROGRAMS.find(p => p.id === pendingProgramId);
@@ -4127,12 +4135,14 @@ function App() {
                       setIsWeakpointModalOpen(true);
                       setSelectedProgramId(pendingProgramId);
                       setProgramStartDate(pendingStartDate);
+                      localStorage.setItem('sovereign_selected_program_id', pendingProgramId!);
+                      localStorage.setItem('sovereign_program_start_date', pendingStartDate);
                     } else {
                       applyProgram(pendingProgramId!, null, pendingStartDate);
                       setIsScheduleConfigModalOpen(false);
                     }
                   }}
-                  className="px-8 py-4 bg-primary-container text-on-primary-container font-sans font-semibold text-xs font-bold   hover:bg-primary-container/90 transition-all flex items-center gap-2"
+                  className="w-full sm:w-auto justify-center px-6 sm:px-8 py-3.5 sm:py-4 bg-primary-container text-on-primary-container font-sans font-semibold text-xs font-bold hover:bg-primary-container/90 transition-all flex items-center gap-2 min-h-[44px]"
                 >
                   Confirm Configuration <ChevronRight className="w-4 h-4" />
                 </button>
@@ -4159,12 +4169,12 @@ function App() {
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
               className="relative w-full max-w-lg bg-surface-container-low border border-primary-container/20 shadow-[0_0_50px_rgba(0,229,255,0.1)] overflow-hidden"
             >
-              <div className="p-8 border-b border-white/5">
-                <span className="font-label text-primary-container text-xs tracking-[0.4em] ">Optimization Protocol</span>
-                <h2 className="font-sans font-semibold text-2xl font-bold text-on-surface   mt-1">Select Weakpoint Focus</h2>
-                <p className="text-sm text-on-surface-variant   mt-2 opacity-60">The protocol will adjust volume to prioritize this sector.</p>
+              <div className="p-4 sm:p-6 md:p-8 border-b border-white/5">
+                <span className="font-label text-primary-container text-xs tracking-[0.3em] sm:tracking-[0.4em]">Optimization Protocol</span>
+                <h2 className="font-sans font-semibold text-xl sm:text-2xl font-bold text-on-surface mt-1">Select Weakpoint Focus</h2>
+                <p className="text-xs sm:text-sm text-on-surface-variant mt-1.5 opacity-60">The protocol will adjust volume to prioritize this sector.</p>
               </div>
-              <div className="p-8 grid grid-cols-1 gap-4">
+              <div className="p-4 sm:p-6 md:p-8 grid grid-cols-1 gap-3 sm:gap-4 max-h-[65vh] overflow-y-auto custom-scrollbar">
                 {PROGRAMS.find(p => p.id === selectedProgramId)?.weakpointOptions?.map(option => (
                   <button 
                     key={option}
@@ -4200,7 +4210,7 @@ function App() {
       </AnimatePresence>
 
       {/* Mobile Navigation */}
-      <div className="md:hidden fixed bottom-0 left-0 w-full bg-surface-container-low/90 backdrop-blur-lg border-t border-primary-container/10 flex justify-around p-4 z-50">
+      <div className="md:hidden fixed bottom-0 left-0 w-full bg-surface-container-low/95 backdrop-blur-lg border-t border-primary-container/15 flex justify-around px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-50">
         {[
           { icon: Bolt, label: 'Quest', tab: 'Daily Quest' },
           { icon: CalendarIcon, label: 'Schedule', tab: 'Schedule' },
@@ -4210,10 +4220,10 @@ function App() {
           <button 
             key={item.label} 
             onClick={() => setActiveTab(item.tab)}
-            className={`flex flex-col items-center transition-all ${activeTab === item.tab ? 'text-primary-container scale-110' : 'text-on-surface-variant/50'}`}
+            className={`flex-1 flex flex-col items-center justify-center py-1 min-h-[44px] rounded-xl transition-all ${activeTab === item.tab ? 'text-primary-container' : 'text-on-surface-variant/60'}`}
           >
-            <item.icon className={`w-5 h-5 ${activeTab === item.tab ? 'glow-primary' : ''}`} />
-            <span className="text-[7px]   mt-1 font-sans font-semibold font-bold">{item.label}</span>
+            <item.icon className={`w-5 h-5 ${activeTab === item.tab ? 'glow-primary scale-105' : ''}`} />
+            <span className="text-[11px] mt-1 font-sans font-semibold leading-none">{item.label}</span>
           </button>
         ))}
       </div>

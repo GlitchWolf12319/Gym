@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { Check, TrendingDown, TrendingUp, Minus, ArrowRight } from 'lucide-react';
-import { format, parseISO, differenceInDays, addDays, startOfWeek } from 'date-fns';
+import { format, parseISO, differenceInDays, addDays } from 'date-fns';
 import {
   ArchiveEntry,
   BodyMeasurementEntry,
@@ -98,36 +98,64 @@ interface StatsViewProps {
   cycleLength?: number;
 }
 
-interface WeekExerciseAggregate {
+interface CycleExerciseAggregate {
   key: string;
   name: string;
-  totalVolume: number;
-  bestSessionVolume: number;
-  maxWeight: number;
   weightUnit: string;
   bestSetWeight: number;
+  bestSetWeightKg: number;
   bestSetReps: number;
-  best1RM: number;
-  bestSessionReps: number;
-  sessionsCount: number;
+  bestE1RMKg: number;
 }
 
-interface WeekBucket {
-  weekKey: string;
+interface CycleBucket {
+  cycleKey: string;
+  blockIndex: number;
   label: string;
   dateRange: string;
   sortTime: number;
-  totalVolume: number;
-  workoutDays: number;
-  exercises: Record<string, WeekExerciseAggregate>;
+  isCurrent: boolean;
+  exercises: Record<string, CycleExerciseAggregate>;
 }
 
-function parseWeightParts(raw: string | undefined): { value: number; unit: string } {
-  if (!raw) return { value: 0, unit: 'kg' };
+function parseWeightParts(raw: string | number | undefined): { value: number; unit: string } {
+  if (raw === undefined || raw === null) return { value: 0, unit: 'kg' };
   const str = String(raw).trim();
-  const num = parseFloat(str.replace(/[^0-9.]/g, '')) || 0;
-  const unitMatch = str.match(/[a-zA-Z]+/);
-  return { value: num, unit: unitMatch ? unitMatch[0].toLowerCase() : 'kg' };
+  if (!str) return { value: 0, unit: 'kg' };
+  // Ignore RPE / descriptive intensity cues like "RPE 9-10" or "Light"
+  if (/\brpe\b/i.test(str) || /^(light|moderate|heavy|bw|bodyweight)$/i.test(str)) {
+    return { value: 0, unit: 'kg' };
+  }
+  const numMatch = str.match(/(\d+(?:\.\d+)?)/);
+  if (!numMatch) return { value: 0, unit: 'kg' };
+  const value = parseFloat(numMatch[1]);
+  if (!isFinite(value) || value <= 0) return { value: 0, unit: 'kg' };
+  const unitMatch = str.match(/\b(lbs?|kg)\b/i);
+  const rawUnit = unitMatch ? unitMatch[1].toLowerCase() : 'kg';
+  const unit = rawUnit.startsWith('lb') ? 'lb' : 'kg';
+  return { value, unit };
+}
+
+function parseRepsValue(raw: string | number | undefined): number {
+  if (raw === undefined || raw === null) return 0;
+  if (typeof raw === 'number') return isFinite(raw) && raw > 0 ? raw : 0;
+  const str = String(raw).trim();
+  if (!str) return 0;
+  // Ignore unlogged template rep ranges like "10-12"
+  if (/^\d+\s*-\s*\d+$/.test(str)) return 0;
+  const numMatch = str.match(/^(\d+)$/);
+  if (!numMatch) return 0;
+  const parsed = parseInt(numMatch[1], 10);
+  return isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function toKg(weight: number, unit: string): number {
+  return unit.startsWith('lb') ? weight * 0.45359237 : weight;
+}
+
+function computeE1RMKg(weightKg: number, reps: number): number {
+  if (weightKg <= 0 || reps <= 0) return 0;
+  return reps === 1 ? weightKg : weightKg * (1 + reps / 30);
 }
 
 export const StatsView: React.FC<StatsViewProps> = ({
@@ -139,7 +167,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
   archive,
   workout,
   programStartDate,
-  cycleLength = 7,
 }) => {
   const [todayStr, setTodayStr] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'));
   const [activeDate, setActiveDate] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'));
@@ -337,11 +364,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const chartData = useMemo(() => {
     if (musclePoints.length === 0) return null;
 
-    const width = 680;
-    const height = 210;
+    const width = 500;
+    const height = 205;
     const padLeft = 48;
-    const padRight = 24;
-    const padTop = 22;
+    const padRight = 22;
+    const padTop = 26;
     const padBottom = 34;
     const plotW = width - padLeft - padRight;
     const plotH = height - padTop - padBottom;
@@ -385,25 +412,25 @@ export const StatsView: React.FC<StatsViewProps> = ({
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      className="space-y-6"
+      className="space-y-4 sm:space-y-6"
     >
       {/* Simple Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="font-label text-primary-container text-xs tracking-[0.35em]">
+          <span className="font-label text-primary-container text-[11px] sm:text-xs tracking-[0.3em] sm:tracking-[0.35em]">
             Body Telemetry
           </span>
-          <h2 className="font-sans font-semibold text-2xl font-bold text-on-surface mt-1">
+          <h2 className="font-sans font-semibold text-xl sm:text-2xl font-bold text-on-surface mt-0.5 sm:mt-1">
             Anatomical Measurement Map
           </h2>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3">
           {!isViewingToday && (
             <button
               type="button"
               onClick={() => handleSelectGraphDot(todayStr)}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-primary-container/15 text-primary-container border border-primary-container/40 hover:bg-primary-container/25 transition-colors min-h-[40px]"
+              className="px-3 py-2 rounded-xl text-xs font-semibold bg-primary-container/15 text-primary-container border border-primary-container/40 hover:bg-primary-container/25 transition-colors min-h-[40px]"
             >
               Back to Today
             </button>
@@ -432,21 +459,21 @@ export const StatsView: React.FC<StatsViewProps> = ({
       </div>
 
       {/* Anatomical Measurement Map */}
-      <div className="bg-surface-container-low border border-white/5 p-4 md:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="bg-surface-container-low border border-white/5 p-3.5 sm:p-4 md:p-6 space-y-4 sm:space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
           <span className="font-mono text-primary-container font-semibold">
             {isViewingToday
               ? `Today · ${format(parseISO(activeDate), 'MMM d, yyyy')}`
               : `Viewing · ${format(parseISO(activeDate), 'MMM d, yyyy')}`}
           </span>
           <span className="text-on-surface-variant">
-            Click a muscle group to enter its size
+            Tap a muscle to enter its size
           </span>
         </div>
 
-        <div className="relative bg-background/60 border border-primary-container/15 rounded-2xl p-2 md:p-4 max-w-3xl mx-auto overflow-hidden">
+        <div className="relative bg-background/60 border border-primary-container/15 rounded-2xl p-1.5 sm:p-3 md:p-4 max-w-3xl mx-auto overflow-hidden">
           <svg
-            viewBox="0 0 640 480"
+            viewBox="10 18 620 444"
             className="w-full h-auto select-none"
             role="img"
             aria-label="Interactive anatomical measurement map"
@@ -835,20 +862,20 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     strokeWidth={isActive ? '1.75' : '1'}
                   />
                   <text
-                    x={item.box.x + 12}
+                    x={item.box.x + 10}
                     y={item.box.y + 19}
                     fill={isActive ? '#00e5ff' : '#e4e4e7'}
-                    fontSize="10.5"
+                    fontSize="11.5"
                     fontWeight="700"
-                    letterSpacing="0.08em"
+                    letterSpacing="0.06em"
                   >
                     {item.title}
                   </text>
                   <text
-                    x={item.box.x + 12}
-                    y={item.box.y + 39}
-                    fill={valueForDateCm !== undefined ? '#ffffff' : 'rgba(255,255,255,0.4)'}
-                    fontSize="14"
+                    x={item.box.x + 10}
+                    y={item.box.y + 40}
+                    fill={valueForDateCm !== undefined ? '#ffffff' : 'rgba(255,255,255,0.45)'}
+                    fontSize="15.5"
                     fontWeight="700"
                     fontFamily="monospace"
                   >
@@ -860,8 +887,37 @@ export const StatsView: React.FC<StatsViewProps> = ({
           </svg>
         </div>
 
+        {/* Thumb-friendly Mobile Muscle Quick Selector */}
+        <div className="grid grid-cols-2 gap-2 sm:hidden">
+          {MUSCLE_DEFINITIONS.map((m, idx) => {
+            const isSelected = selectedMuscle === m.key;
+            const valCm = activeEntry?.measurements?.[m.key];
+            return (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => handleSelectMuscle(m.key)}
+                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-colors min-h-[44px] ${
+                  idx === MUSCLE_DEFINITIONS.length - 1 ? 'col-span-2' : ''
+                } ${
+                  isSelected
+                    ? 'bg-primary-container/15 border-primary-container text-on-surface'
+                    : 'bg-background/50 border-white/10 text-on-surface-variant'
+                }`}
+              >
+                <span className={`text-xs font-semibold truncate ${isSelected ? 'text-primary-container' : ''}`}>
+                  {m.shortLabel}
+                </span>
+                <span className="text-xs font-mono font-bold text-on-surface shrink-0">
+                  {formatMeasurement(valCm, measurementUnit)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Inline Auto-Logging Input for the Selected Muscle */}
-        <div className="max-w-3xl mx-auto bg-surface-container-high/70 border border-primary-container/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="max-w-3xl mx-auto bg-surface-container-high/70 border border-primary-container/25 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div className="min-w-0">
             <div className="text-sm font-bold text-primary-container">
               {activeMuscleDef.label} · {format(parseISO(activeDate), 'MMM d, yyyy')}
@@ -871,7 +927,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
             <div className="flex items-center bg-background/80 border border-primary-container/40 rounded-xl px-3 py-1.5 focus-within:border-primary-container">
               <input
                 ref={inputRef}
@@ -893,7 +949,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 }}
                 placeholder="0.0"
                 aria-label={`${activeMuscleDef.label} size in ${measurementUnit}`}
-                className="w-24 bg-transparent text-lg font-mono tabular-nums font-bold text-on-surface outline-none"
+                className="w-24 bg-transparent text-base sm:text-lg font-mono tabular-nums font-bold text-on-surface outline-none"
               />
               <span className="text-xs font-mono text-on-surface-variant ml-1">
                 {measurementUnit}
@@ -911,7 +967,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
       </div>
 
       {/* Bottom Progression Graph */}
-      <div className="bg-surface-container-low border border-white/5 p-4 md:p-6 space-y-4">
+      <div className="bg-surface-container-low border border-white/5 p-3.5 sm:p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-sans font-semibold text-base md:text-lg font-bold text-on-surface">
@@ -977,8 +1033,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     x={chartData.padLeft - 8}
                     y={tick.y + 4}
                     textAnchor="end"
-                    fill="rgba(255, 255, 255, 0.45)"
-                    fontSize="10"
+                    fill="rgba(255, 255, 255, 0.5)"
+                    fontSize="11.5"
                     fontFamily="monospace"
                   >
                     {tick.val}
@@ -1004,7 +1060,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
               {chartData.coords.map((pt, idx) => {
                 const isSelectedDate = pt.date === activeDate;
                 const showXLabel =
-                  chartData.coords.length <= 7 ||
+                  chartData.coords.length <= 6 ||
                   idx === 0 ||
                   idx === chartData.coords.length - 1 ||
                   isSelectedDate;
@@ -1015,7 +1071,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     className="cursor-pointer"
                     onClick={() => handleSelectGraphDot(pt.date)}
                   >
-                    <circle cx={pt.x} cy={pt.y} r={18} fill="transparent" />
+                    <circle cx={pt.x} cy={pt.y} r={20} fill="transparent" />
                     {isSelectedDate && (
                       <circle
                         cx={pt.x}
@@ -1038,7 +1094,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                         y={pt.y - 12}
                         textAnchor="middle"
                         fill="#00e5ff"
-                        fontSize="10.5"
+                        fontSize="12"
                         fontWeight="700"
                         fontFamily="monospace"
                       >
@@ -1048,10 +1104,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     {showXLabel && (
                       <text
                         x={pt.x}
-                        y={chartData.height - 10}
+                        y={chartData.height - 9}
                         textAnchor="middle"
-                        fill={isSelectedDate ? '#00e5ff' : 'rgba(255, 255, 255, 0.5)'}
-                        fontSize="10"
+                        fill={isSelectedDate ? '#00e5ff' : 'rgba(255, 255, 255, 0.55)'}
+                        fontSize="11.5"
                         fontFamily="monospace"
                       >
                         {format(parseISO(pt.date), 'MMM d')}
@@ -1074,9 +1130,37 @@ export const StatsView: React.FC<StatsViewProps> = ({
         </div>
       </div>
 
-      {/* Weekly Progressive Overload Comparison Box */}
+      {/* 10-Day Cycle Progressive Overload Comparison Box */}
       {(() => {
-        // Combine archived workouts with today's live workout if not yet archived
+        const CYCLE_DAYS = 10;
+
+        // Anchor Cycle 1 strictly to programStartDate (falls back to todayStr)
+        let anchorDate: Date = parseISO(todayStr);
+        try {
+          if (programStartDate) {
+            const parsedStart = parseISO(programStartDate);
+            if (!isNaN(parsedStart.getTime())) anchorDate = parsedStart;
+          }
+        } catch {
+          anchorDate = parseISO(todayStr);
+        }
+
+        const todayDate = parseISO(todayStr);
+        const diffToToday = differenceInDays(todayDate, anchorDate);
+
+        // Program has not started yet (future start date) -> no started cycles
+        if (diffToToday < 0) {
+          return (
+            <CycleOverloadBox
+              cycles={[]}
+              pendingStartLabel={format(anchorDate, 'MMM d, yyyy')}
+            />
+          );
+        }
+
+        const todayBlockIndex = Math.floor(diffToToday / CYCLE_DAYS);
+
+        // Combine archived workouts with today's live workout
         const sessionsByDate = new Map<string, WorkoutItem[]>();
         for (const entry of archive) {
           if (entry.exercises && entry.exercises.length > 0) {
@@ -1088,22 +1172,37 @@ export const StatsView: React.FC<StatsViewProps> = ({
             (ex) =>
               ex.completed ||
               (ex.setData &&
-                ex.setData.some((s) => parseWeightParts(s.weight || ex.weight).value > 0 && Number(s.reps) > 0))
+                ex.setData.some(
+                  (s) =>
+                    parseWeightParts(s.weight).value > 0 && parseRepsValue(s.reps) > 0
+                ))
           );
           if (todayLive.length > 0) {
             sessionsByDate.set(todayStr, todayLive);
           }
         }
 
-        const safeCycle = Math.max(1, cycleLength || 7);
-        let parsedProgramStart: Date | null = null;
-        try {
-          if (programStartDate) parsedProgramStart = parseISO(programStartDate);
-        } catch {
-          parsedProgramStart = null;
-        }
+        const bucketsMap = new Map<number, CycleBucket>();
 
-        const bucketsMap = new Map<string, WeekBucket>();
+        const ensureBucket = (blockIdx: number): CycleBucket => {
+          if (!bucketsMap.has(blockIdx)) {
+            const startD = addDays(anchorDate, blockIdx * CYCLE_DAYS);
+            const endD = addDays(startD, CYCLE_DAYS - 1);
+            bucketsMap.set(blockIdx, {
+              cycleKey: `C-${blockIdx}`,
+              blockIndex: blockIdx,
+              label: `Cycle ${blockIdx + 1}`,
+              dateRange: `${format(startD, 'MMM d')} – ${format(endD, 'MMM d')}`,
+              sortTime: startD.getTime(),
+              isCurrent: blockIdx === todayBlockIndex,
+              exercises: {},
+            });
+          }
+          return bucketsMap.get(blockIdx)!;
+        };
+
+        // Always include the currently started cycle so restarting a program begins cleanly at Cycle 1
+        ensureBucket(todayBlockIndex);
 
         sessionsByDate.forEach((exercises, dateStr) => {
           let entryDate: Date;
@@ -1114,91 +1213,72 @@ export const StatsView: React.FC<StatsViewProps> = ({
             return;
           }
 
-          let weekKey = '';
-          let label = '';
-          let dateRange = '';
-          let sortTime = entryDate.getTime();
+          const diffDays = differenceInDays(entryDate, anchorDate);
+          // Ignore workouts before the active program/workout start date and any future cycles
+          if (diffDays < 0) return;
+          const blockIndex = Math.floor(diffDays / CYCLE_DAYS);
+          if (blockIndex > todayBlockIndex) return;
 
-          if (parsedProgramStart && !isNaN(parsedProgramStart.getTime())) {
-            const diffDays = differenceInDays(entryDate, parsedProgramStart);
-            if (diffDays >= 0) {
-              const weekNum = Math.floor(diffDays / safeCycle) + 1;
-              const startD = addDays(parsedProgramStart, (weekNum - 1) * safeCycle);
-              const endD = addDays(startD, safeCycle - 1);
-              weekKey = `P-${weekNum}`;
-              label = `Week ${weekNum}`;
-              dateRange = `${format(startD, 'MMM d')} – ${format(endD, 'MMM d')}`;
-              sortTime = startD.getTime();
-            }
-          }
-
-          if (!weekKey) {
-            const weekStart = startOfWeek(entryDate, { weekStartsOn: 1 });
-            const weekEnd = addDays(weekStart, 6);
-            weekKey = `C-${format(weekStart, 'yyyy-MM-dd')}`;
-            label = `Week of ${format(weekStart, 'MMM d')}`;
-            dateRange = `${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`;
-            sortTime = weekStart.getTime();
-          }
-
-          if (!bucketsMap.has(weekKey)) {
-            bucketsMap.set(weekKey, {
-              weekKey,
-              label,
-              dateRange,
-              sortTime,
-              totalVolume: 0,
-              workoutDays: 0,
-              exercises: {},
-            });
-          }
-
-          const bucket = bucketsMap.get(weekKey)!;
-          let sessionHasValidExercise = false;
+          const bucket = ensureBucket(blockIndex);
 
           for (const ex of exercises) {
             if (!ex.name) continue;
-            const setsList =
-              ex.setData && ex.setData.length > 0
-                ? ex.setData
-                : Array.from({ length: parseInt(String(ex.sets || '1')) || 1 }, () => ({
-                    weight: ex.weight,
-                    reps: ex.reps,
-                  }));
+            if (/warm-?up/i.test(ex.name)) continue;
 
-            let sessionVolume = 0;
-            let sessionReps = 0;
-            let sessionMaxWeight = 0;
-            let bestSetWeight = 0;
-            let bestSetReps = 0;
-            let bestSetScore = -1;
-            let best1RM = 0;
-            let weightUnit = 'kg';
+            const hasSetData = Boolean(ex.setData && ex.setData.length > 0);
+            const setsList = hasSetData
+              ? ex.setData!
+              : ex.completed
+                ? [{ weight: ex.weight, reps: ex.reps }]
+                : [];
+
+            const exDefaultWeight = parseWeightParts(ex.weight);
+            const exDefaultReps = parseRepsValue(ex.reps);
+
+            let bestW = 0;
+            let bestWKg = 0;
+            let bestR = 0;
+            let bestUnit = 'kg';
+            let bestE1RM = 0;
+            let foundValidSet = false;
 
             for (const s of setsList) {
-              const { value: w, unit } = parseWeightParts(s.weight || ex.weight);
-              const r = Number(s.reps ?? ex.reps) || 0;
-              if (w > 0) weightUnit = unit;
-              const setVol = w * r;
-              sessionVolume += setVol;
-              sessionReps += r;
-              if (w > sessionMaxWeight) sessionMaxWeight = w;
-              const score = w > 0 ? setVol : r;
-              if (score > bestSetScore) {
-                bestSetScore = score;
-                bestSetWeight = w;
-                bestSetReps = r;
-              }
-              if (w > 0 && r > 0) {
-                const e1rm = w * (1 + r / 30);
-                if (e1rm > best1RM) best1RM = e1rm;
+              const setWeight = parseWeightParts(s.weight);
+              const useSetWeight =
+                setWeight.value > 0
+                  ? setWeight
+                  : ex.completed && exDefaultWeight.value > 0
+                    ? exDefaultWeight
+                    : { value: 0, unit: 'kg' };
+
+              let r = parseRepsValue(s.reps);
+              if (r <= 0 && ex.completed) r = exDefaultReps;
+
+              if (r <= 0) continue;
+              if (!ex.completed && useSetWeight.value <= 0) continue;
+
+              const wKg = toKg(useSetWeight.value, useSetWeight.unit);
+              const e1rm = computeE1RMKg(wKg, r);
+              foundValidSet = true;
+
+              const isBetter =
+                useSetWeight.value > 0
+                  ? e1rm > bestE1RM + 0.001 ||
+                    (Math.abs(e1rm - bestE1RM) <= 0.001 &&
+                      (wKg > bestWKg || (wKg === bestWKg && r > bestR)))
+                  : bestW === 0 && r > bestR;
+
+              if (isBetter) {
+                bestW = useSetWeight.value;
+                bestWKg = wKg;
+                bestR = r;
+                bestUnit = useSetWeight.unit;
+                bestE1RM = e1rm;
               }
             }
 
-            if (!ex.completed && sessionVolume === 0) continue;
-            if (sessionVolume === 0 && sessionReps === 0) continue;
+            if (!foundValidSet) continue;
 
-            sessionHasValidExercise = true;
             const exKey = ex.name.trim().toUpperCase();
             const prevAgg = bucket.exercises[exKey];
 
@@ -1206,419 +1286,359 @@ export const StatsView: React.FC<StatsViewProps> = ({
               bucket.exercises[exKey] = {
                 key: exKey,
                 name: ex.name,
-                totalVolume: sessionVolume,
-                bestSessionVolume: sessionVolume,
-                maxWeight: sessionMaxWeight,
-                weightUnit,
-                bestSetWeight,
-                bestSetReps,
-                best1RM,
-                bestSessionReps: sessionReps,
-                sessionsCount: 1,
+                weightUnit: bestUnit,
+                bestSetWeight: bestW,
+                bestSetWeightKg: bestWKg,
+                bestSetReps: bestR,
+                bestE1RMKg: bestE1RM,
               };
             } else {
-              prevAgg.totalVolume += sessionVolume;
-              prevAgg.sessionsCount += 1;
-              if (sessionVolume > prevAgg.bestSessionVolume) {
-                prevAgg.bestSessionVolume = sessionVolume;
-                prevAgg.bestSetWeight = bestSetWeight;
-                prevAgg.bestSetReps = bestSetReps;
-              }
-              if (sessionMaxWeight > prevAgg.maxWeight) {
-                prevAgg.maxWeight = sessionMaxWeight;
-              }
-              if (best1RM > prevAgg.best1RM) {
-                prevAgg.best1RM = best1RM;
-              }
-              if (sessionReps > prevAgg.bestSessionReps) {
-                prevAgg.bestSessionReps = sessionReps;
+              const isBetterThanPrev =
+                bestW > 0
+                  ? bestE1RM > prevAgg.bestE1RMKg + 0.001 ||
+                    (Math.abs(bestE1RM - prevAgg.bestE1RMKg) <= 0.001 &&
+                      (bestWKg > prevAgg.bestSetWeightKg ||
+                        (bestWKg === prevAgg.bestSetWeightKg &&
+                          bestR > prevAgg.bestSetReps)))
+                  : prevAgg.bestSetWeight === 0 && bestR > prevAgg.bestSetReps;
+
+              if (isBetterThanPrev) {
+                prevAgg.weightUnit = bestUnit;
+                prevAgg.bestSetWeight = bestW;
+                prevAgg.bestSetWeightKg = bestWKg;
+                prevAgg.bestSetReps = bestR;
+                prevAgg.bestE1RMKg = bestE1RM;
               }
             }
-
-            bucket.totalVolume += sessionVolume;
-          }
-
-          if (sessionHasValidExercise) {
-            bucket.workoutDays += 1;
           }
         });
 
-        const weeks = Array.from(bucketsMap.values())
-          .filter((w) => Object.keys(w.exercises).length > 0)
-          .sort((a, b) => a.sortTime - b.sortTime);
+        const cycles = Array.from(bucketsMap.values())
+          .filter((c) => Object.keys(c.exercises).length > 0 || c.isCurrent)
+          .sort((a, b) => a.blockIndex - b.blockIndex);
 
-        return (
-          <WeeklyOverloadBox weeks={weeks} />
-        );
+        return <CycleOverloadBox cycles={cycles} />;
       })()}
     </motion.div>
   );
 };
 
-const WeeklyOverloadBox: React.FC<{ weeks: WeekBucket[] }> = ({ weeks }) => {
-  const [weekAKey, setWeekAKey] = useState<string>('');
-  const [weekBKey, setWeekBKey] = useState<string>('');
+const CycleOverloadBox: React.FC<{
+  cycles: CycleBucket[];
+  pendingStartLabel?: string;
+}> = ({ cycles, pendingStartLabel }) => {
+  const [cycleAKey, setCycleAKey] = useState<string>('');
+  const [cycleBKey, setCycleBKey] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'improved' | 'down' | 'all'>('improved');
 
   useEffect(() => {
-    if (weeks.length === 0) return;
-    const latest = weeks[weeks.length - 1].weekKey;
-    const prev = weeks.length >= 2 ? weeks[weeks.length - 2].weekKey : latest;
+    if (cycles.length === 0) return;
+    const currentIdx = cycles.findIndex((c) => c.isCurrent);
+    const defaultBIdx = currentIdx >= 0 ? currentIdx : cycles.length - 1;
+    const defaultAIdx = defaultBIdx > 0 ? defaultBIdx - 1 : 0;
 
-    if (!weekBKey || !weeks.some((w) => w.weekKey === weekBKey)) {
-      setWeekBKey(latest);
+    if (!cycleBKey || !cycles.some((c) => c.cycleKey === cycleBKey)) {
+      setCycleBKey(cycles[defaultBIdx].cycleKey);
     }
-    if (!weekAKey || !weeks.some((w) => w.weekKey === weekAKey)) {
-      setWeekAKey(prev);
+    if (!cycleAKey || !cycles.some((c) => c.cycleKey === cycleAKey)) {
+      setCycleAKey(cycles[defaultAIdx].cycleKey);
     }
-  }, [weeks, weekAKey, weekBKey]);
+  }, [cycles, cycleAKey, cycleBKey]);
 
-  const weekA = weeks.find((w) => w.weekKey === weekAKey) || weeks[Math.max(0, weeks.length - 2)];
-  const weekB = weeks.find((w) => w.weekKey === weekBKey) || weeks[weeks.length - 1];
+  const cycleB =
+    cycles.find((c) => c.cycleKey === cycleBKey) || cycles[cycles.length - 1];
+  const cycleBIndex = cycleB ? cycles.findIndex((c) => c.cycleKey === cycleB.cycleKey) : -1;
+  const fallbackA = cycleBIndex > 0 ? cycles[cycleBIndex - 1] : cycles[0];
+  const cycleA = cycles.find((c) => c.cycleKey === cycleAKey) || fallbackA;
 
-  const comparisons = useMemo(() => {
-    if (!weekA || !weekB) return [];
+  // Only examine exercises actually performed in the selected/current 10-day cycle (cycleB)
+  const currentExercises = useMemo(() => {
+    if (!cycleB) return [];
 
-    const allKeys = Array.from(
-      new Set([...Object.keys(weekB.exercises), ...Object.keys(weekA.exercises)])
-    );
-
-    return allKeys
+    return Object.keys(cycleB.exercises)
       .map((exKey) => {
-        const a = weekA.exercises[exKey];
-        const b = weekB.exercises[exKey];
-
-        if (a && b) {
-          const usingWeight = a.maxWeight > 0 || b.maxWeight > 0;
-          let pct = 0;
-          let status: 'improving' | 'backwards' | 'same' = 'same';
-
-          if (usingWeight) {
-            if (a.bestSessionVolume > 0) {
-              pct = ((b.bestSessionVolume - a.bestSessionVolume) / a.bestSessionVolume) * 100;
-            }
-            if (
-              b.bestSessionVolume > a.bestSessionVolume + 0.01 ||
-              b.maxWeight > a.maxWeight + 0.01 ||
-              (b.maxWeight === a.maxWeight && b.bestSessionReps > a.bestSessionReps)
-            ) {
-              status = 'improving';
-            } else if (
-              b.bestSessionVolume < a.bestSessionVolume - 0.01 ||
-              b.maxWeight < a.maxWeight - 0.01
-            ) {
-              status = 'backwards';
-            }
-          } else {
-            if (a.bestSessionReps > 0) {
-              pct = ((b.bestSessionReps - a.bestSessionReps) / a.bestSessionReps) * 100;
-            }
-            if (b.bestSessionReps > a.bestSessionReps) status = 'improving';
-            else if (b.bestSessionReps < a.bestSessionReps) status = 'backwards';
-          }
-
+        const b = cycleB.exercises[exKey];
+        const a = cycleA && cycleA.cycleKey !== cycleB.cycleKey ? cycleA.exercises[exKey] : undefined;
+        if (!a) {
           return {
-            key: exKey,
-            name: b.name || a.name,
-            a,
-            b,
-            pct,
-            status: status as 'improving' | 'backwards' | 'same' | 'only-a' | 'only-b',
-          };
-        }
-
-        if (b && !a) {
-          return {
-            key: exKey,
+            key: b.key,
             name: b.name,
             a: undefined,
             b,
             pct: 0,
-            status: 'only-b' as const,
+            status: 'new' as const,
           };
         }
 
+        let pct = 0;
+        let status: 'improving' | 'backwards' | 'same' = 'same';
+
+        if (a.bestSetWeight > 0 && b.bestSetWeight > 0) {
+          if (
+            Math.abs(a.bestSetWeightKg - b.bestSetWeightKg) < 0.001 &&
+            a.bestSetReps === b.bestSetReps
+          ) {
+            pct = 0;
+            status = 'same';
+          } else if (a.bestE1RMKg > 0) {
+            pct = ((b.bestE1RMKg - a.bestE1RMKg) / a.bestE1RMKg) * 100;
+            if (pct > 0.05) status = 'improving';
+            else if (pct < -0.05) status = 'backwards';
+          }
+        } else if (a.bestSetWeight === 0 && b.bestSetWeight > 0) {
+          status = 'improving';
+          pct = 0;
+        } else if (a.bestSetWeight > 0 && b.bestSetWeight === 0) {
+          status = 'backwards';
+          pct = 0;
+        } else {
+          if (a.bestSetReps > 0) {
+            pct = ((b.bestSetReps - a.bestSetReps) / a.bestSetReps) * 100;
+          }
+          if (b.bestSetReps > a.bestSetReps) status = 'improving';
+          else if (b.bestSetReps < a.bestSetReps) status = 'backwards';
+        }
+
         return {
-          key: exKey,
-          name: a!.name,
+          key: b.key,
+          name: b.name,
           a,
-          b: undefined,
-          pct: 0,
-          status: 'only-a' as const,
+          b,
+          pct,
+          status,
         };
       })
       .sort((x, y) => {
         const rank = (s: string) =>
           s === 'improving' ? 0 : s === 'backwards' ? 1 : s === 'same' ? 2 : 3;
-        return rank(x.status) - rank(y.status);
+        const diff = rank(x.status) - rank(y.status);
+        return diff !== 0 ? diff : y.pct - x.pct;
       });
-  }, [weekA, weekB]);
+  }, [cycleA, cycleB]);
 
-  const matched = comparisons.filter(
-    (c) => c.status === 'improving' || c.status === 'backwards' || c.status === 'same'
-  );
-  const improvedCount = matched.filter((c) => c.status === 'improving').length;
-  const backwardsCount = matched.filter((c) => c.status === 'backwards').length;
-  const sameCount = matched.filter((c) => c.status === 'same').length;
-  const avgOverloadPct =
-    matched.length > 0
-      ? matched.reduce((acc, c) => acc + c.pct, 0) / matched.length
-      : 0;
+  const improvedRows = currentExercises.filter((r) => r.status === 'improving');
+  const downRows = currentExercises.filter((r) => r.status === 'backwards');
+  const backwardsCount = downRows.length;
+  const comparableCount = currentExercises.filter((r) => r.status !== 'new').length;
+  const activeViewMode = viewMode === 'down' && backwardsCount === 0 ? 'improved' : viewMode;
+  const visibleRows =
+    activeViewMode === 'improved'
+      ? improvedRows
+      : activeViewMode === 'down'
+        ? downRows
+        : currentExercises;
 
-  let overallVerdict: 'improving' | 'backwards' | 'same' = 'same';
-  if (matched.length > 0) {
-    if (avgOverloadPct > 0.25 || (avgOverloadPct >= 0 && improvedCount > backwardsCount)) {
-      overallVerdict = 'improving';
-    } else if (avgOverloadPct < -0.25 || (avgOverloadPct <= 0 && backwardsCount > improvedCount)) {
-      overallVerdict = 'backwards';
-    }
-  }
-
-  const maxWeekVol = Math.max(1, ...weeks.map((w) => w.totalVolume));
-
-  const formatBest = (agg?: WeekExerciseAggregate) => {
+  const formatBest = (agg?: CycleExerciseAggregate) => {
     if (!agg) return '--';
     if (agg.bestSetWeight > 0) {
       return `${agg.bestSetWeight}${agg.weightUnit} × ${agg.bestSetReps}`;
     }
-    return `${agg.bestSessionReps} reps`;
+    return `${agg.bestSetReps} reps`;
   };
 
   return (
-    <div className="bg-surface-container-low border border-white/5 p-4 md:p-6 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="bg-surface-container-low border border-white/5 p-3.5 sm:p-4 md:p-6 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h3 className="font-sans font-semibold text-base md:text-lg font-bold text-on-surface">
-            Weekly Progressive Overload
+            10-Day Cycle Progress
           </h3>
-          <p className="text-xs text-on-surface-variant mt-0.5">
-            Compare any two weeks to see if your lifts are improving or going backwards
-          </p>
+          {cycleB && (
+            <p className="text-[11px] font-mono text-on-surface-variant">
+              {cycleB.label} · {cycleB.dateRange}
+            </p>
+          )}
         </div>
 
-        {weeks.length >= 2 && weekA && weekB && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <select
-              value={weekA.weekKey}
-              onChange={(e) => setWeekAKey(e.target.value)}
-              aria-label="Baseline week"
-              className="bg-surface-container-high border border-white/10 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-on-surface focus:border-primary-container outline-none min-h-[40px]"
-            >
-              {weeks.map((w) => (
-                <option key={w.weekKey} value={w.weekKey}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
-            <ArrowRight className="w-4 h-4 text-on-surface-variant shrink-0" />
-            <select
-              value={weekB.weekKey}
-              onChange={(e) => setWeekBKey(e.target.value)}
-              aria-label="Comparison week"
-              className="bg-surface-container-high border border-primary-container/40 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-primary-container focus:border-primary-container outline-none min-h-[40px]"
-            >
-              {weeks.map((w) => (
-                <option key={w.weekKey} value={w.weekKey}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div className="flex flex-col xs:flex-row sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+          {cycles.length >= 2 && cycleA && cycleB && (
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <select
+                value={cycleA.cycleKey}
+                onChange={(e) => setCycleAKey(e.target.value)}
+                aria-label="Previous 10-day cycle"
+                className="flex-1 sm:flex-none bg-surface-container-high border border-white/10 rounded-xl px-2.5 py-2 text-xs font-mono font-semibold text-on-surface focus:border-primary-container outline-none min-h-[40px]"
+              >
+                {cycles.map((c) => (
+                  <option key={c.cycleKey} value={c.cycleKey}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <ArrowRight className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
+              <select
+                value={cycleB.cycleKey}
+                onChange={(e) => setCycleBKey(e.target.value)}
+                aria-label="Current 10-day cycle"
+                className="flex-1 sm:flex-none bg-surface-container-high border border-primary-container/40 rounded-xl px-2.5 py-2 text-xs font-mono font-semibold text-primary-container focus:border-primary-container outline-none min-h-[40px]"
+              >
+                {cycles.map((c) => (
+                  <option key={c.cycleKey} value={c.cycleKey}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {cycles.length >= 2 && currentExercises.length > 0 && (
+            <div className="flex items-center bg-surface-container-high border border-white/10 rounded-xl p-1 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setViewMode('improved')}
+                className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold transition-colors min-h-[34px] ${
+                  activeViewMode === 'improved'
+                    ? 'bg-emerald-500/20 text-emerald-400'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                Improved ({improvedRows.length})
+              </button>
+              {backwardsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('down')}
+                  className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold transition-colors min-h-[34px] ${
+                    activeViewMode === 'down'
+                      ? 'bg-error/20 text-error'
+                      : 'text-error/80 hover:text-error'
+                  }`}
+                >
+                  Down ({backwardsCount})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewMode('all')}
+                className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold transition-colors min-h-[34px] ${
+                  activeViewMode === 'all'
+                    ? 'bg-primary-container/20 text-primary-container'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                All Done ({currentExercises.length})
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
-      {weeks.length === 0 ? (
-        <div className="bg-background/60 border border-white/5 rounded-2xl p-8 text-center">
-          <div className="text-sm font-semibold text-on-surface">No workout history logged yet</div>
-          <p className="text-xs text-on-surface-variant mt-1">
-            Complete workouts in Quest or Schedule with your weights and reps to compare weekly overload.
-          </p>
+      {cycles.length === 0 ? (
+        <div className="bg-background/60 border border-white/5 rounded-2xl p-6 text-center text-xs text-on-surface-variant">
+          {pendingStartLabel
+            ? `Cycle 1 starts on ${pendingStartLabel}.`
+            : 'Log workouts in this 10-day cycle to see your progressive overload.'}
         </div>
-      ) : weeks.length === 1 ? (
-        <div className="bg-background/60 border border-white/5 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-bold text-primary-container">
-              {weeks[0].label} Baseline Recorded ({weeks[0].dateRange})
-            </div>
-            <div className="text-xs text-on-surface-variant mt-1">
-              {Object.keys(weeks[0].exercises).length} exercises logged · Total volume{' '}
-              <span className="font-mono text-on-surface font-semibold">
-                {Math.round(weeks[0].totalVolume).toLocaleString()} kg
-              </span>
-            </div>
+      ) : cycles.length === 1 ? (
+        <div className="space-y-3">
+          <div className="bg-background/60 border border-white/5 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-bold text-primary-container">{cycles[0].label}</span>
+            <span className="text-xs font-mono text-on-surface-variant">
+              {currentExercises.length} done · Log Cycle 2 to track improvements
+            </span>
           </div>
-          <div className="text-xs text-on-surface-variant">
-            Log workouts next week to compare progression.
-          </div>
+          {currentExercises.length > 0 && (
+            <div className="divide-y divide-white/5 max-h-[260px] overflow-y-auto pr-1 custom-scrollbar">
+              {currentExercises.map((row) => (
+                <div key={row.key} className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-on-surface truncate">{row.name}</span>
+                  <span className="text-xs font-mono text-primary-container shrink-0">
+                    {formatBest(row.b)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <>
-          {/* Clickable Week-by-Week Trend Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-            {weeks.map((w, idx) => {
-              const prevW = idx > 0 ? weeks[idx - 1] : null;
-              const volDeltaPct =
-                prevW && prevW.totalVolume > 0
-                  ? ((w.totalVolume - prevW.totalVolume) / prevW.totalVolume) * 100
-                  : null;
-              const isSelectedB = weekB?.weekKey === w.weekKey;
-              const isSelectedA = weekA?.weekKey === w.weekKey;
-              const barPct = Math.max(10, Math.round((w.totalVolume / maxWeekVol) * 100));
-
-              return (
-                <button
-                  key={w.weekKey}
-                  type="button"
-                  onClick={() => {
-                    setWeekBKey(w.weekKey);
-                    if (idx > 0) setWeekAKey(weeks[idx - 1].weekKey);
-                  }}
-                  className={`text-left p-3 rounded-xl border transition-all ${
-                    isSelectedB
-                      ? 'bg-primary-container/15 border-primary-container/60'
-                      : isSelectedA
-                        ? 'bg-surface-container-high border-white/25'
-                        : 'bg-background/50 border-white/5 hover:border-white/15'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-xs font-bold text-on-surface">{w.label}</span>
-                    {volDeltaPct !== null && (
-                      <span
-                        className={`font-mono text-[10px] font-bold ${
-                          volDeltaPct > 0.5
-                            ? 'text-emerald-400'
-                            : volDeltaPct < -0.5
-                              ? 'text-error'
-                              : 'text-on-surface-variant'
-                        }`}
-                      >
-                        {volDeltaPct > 0 ? '+' : ''}
-                        {volDeltaPct.toFixed(0)}%
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-mono tabular-nums text-xs text-on-surface-variant mt-1">
-                    {Math.round(w.totalVolume).toLocaleString()} kg
-                  </div>
-                  <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden mt-2">
-                    <div
-                      className={`h-full rounded-full ${
-                        isSelectedB ? 'bg-primary-container' : 'bg-primary-container/45'
-                      }`}
-                      style={{ width: `${barPct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Verdict Banner */}
-          {weekA && weekB && (
-            <div className="bg-background/60 border border-white/5 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                {overallVerdict === 'improving' ? (
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                    <TrendingUp className="w-5 h-5" />
-                  </div>
-                ) : overallVerdict === 'backwards' ? (
-                  <div className="w-10 h-10 rounded-xl bg-error/15 border border-error/30 flex items-center justify-center text-error shrink-0">
-                    <TrendingDown className="w-5 h-5" />
-                  </div>
+          {/* Compact Summary Strip */}
+          {cycleA && cycleB && (
+            <div className="bg-background/60 border border-white/5 rounded-2xl px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {improvedRows.length > 0 && improvedRows.length >= backwardsCount ? (
+                  <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : backwardsCount > improvedRows.length ? (
+                  <TrendingDown className="w-4 h-4 text-error shrink-0" />
                 ) : (
-                  <div className="w-10 h-10 rounded-xl bg-primary-container/15 border border-primary-container/30 flex items-center justify-center text-primary-container shrink-0">
-                    <Minus className="w-5 h-5" />
-                  </div>
+                  <Minus className="w-4 h-4 text-primary-container shrink-0" />
                 )}
-
-                <div>
-                  <div
-                    className={`text-sm font-bold ${
-                      overallVerdict === 'improving'
-                        ? 'text-emerald-400'
-                        : overallVerdict === 'backwards'
-                          ? 'text-error'
-                          : 'text-primary-container'
-                    }`}
-                  >
-                    {overallVerdict === 'improving'
-                      ? `Improving (${avgOverloadPct >= 0 ? '+' : ''}${avgOverloadPct.toFixed(1)}% avg overload)`
-                      : overallVerdict === 'backwards'
-                        ? `Going Backwards (${avgOverloadPct.toFixed(1)}% avg overload)`
-                        : matched.length > 0
-                          ? 'Maintained (0.0% change)'
-                          : 'No shared exercises between these weeks'}
-                  </div>
-                  <div className="text-xs text-on-surface-variant mt-0.5 font-mono">
-                    {weekA.label} ({Math.round(weekA.totalVolume).toLocaleString()} kg) → {weekB.label} (
-                    {Math.round(weekB.totalVolume).toLocaleString()} kg)
-                  </div>
-                </div>
+                <span className="text-sm font-bold text-on-surface">
+                  {improvedRows.length > 0 ? (
+                    <span className="text-emerald-400">
+                      {improvedRows.length} Improved
+                    </span>
+                  ) : comparableCount > 0 ? (
+                    <span className="text-on-surface-variant">No gains yet</span>
+                  ) : (
+                    <span className="text-on-surface-variant">No matching lifts yet</span>
+                  )}
+                  <span className="text-xs font-mono font-normal text-on-surface-variant ml-2">
+                    ({currentExercises.length} done in {cycleB.label})
+                  </span>
+                </span>
               </div>
 
-              {matched.length > 0 && (
-                <div className="flex items-center gap-3 text-xs font-mono">
-                  <span className="text-emerald-400">{improvedCount} Up</span>
-                  <span className="text-on-surface-variant/40">·</span>
-                  <span className="text-on-surface-variant">{sameCount} Same</span>
-                  <span className="text-on-surface-variant/40">·</span>
-                  <span className="text-error">{backwardsCount} Down</span>
-                </div>
+              {backwardsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode(viewMode === 'down' ? 'all' : 'down')}
+                  className="text-xs font-mono text-error font-semibold shrink-0 underline decoration-error/40 underline-offset-2 hover:text-error/80 transition-colors"
+                >
+                  {backwardsCount} down
+                </button>
               )}
             </div>
           )}
 
-          {/* Exercise-by-Exercise Breakdown */}
-          {comparisons.length > 0 && (
-            <div className="divide-y divide-white/5 max-h-[340px] overflow-y-auto pr-1 custom-scrollbar">
-              {comparisons.map((row) => (
+          {/* Exercise Rows (only exercises done in cycleB) */}
+          {visibleRows.length === 0 ? (
+            <div className="bg-background/60 border border-white/5 rounded-2xl p-5 text-center text-xs text-on-surface-variant">
+              {currentExercises.length === 0
+                ? `No exercises logged yet in ${cycleB?.label}.`
+                : comparableCount === 0
+                  ? `${currentExercises.length} exercise${currentExercises.length === 1 ? '' : 's'} logged in ${cycleB?.label}, none matched ${cycleA?.label} yet. Tap All Done to view.`
+                  : `No improvements over ${cycleA?.label} yet. Tap All Done to see all ${currentExercises.length} exercises done.`}
+            </div>
+          ) : (
+            <div className="divide-y divide-white/5 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+              {visibleRows.map((row) => (
                 <div
                   key={row.key}
-                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  className="py-2.5 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-on-surface truncate">
                       {row.name}
                     </div>
-                    <div className="text-xs font-mono text-on-surface-variant mt-0.5 flex items-center gap-2 flex-wrap">
-                      <span>
-                        {weekA?.label}: <strong className="text-on-surface">{formatBest(row.a)}</strong>
-                      </span>
-                      <span className="text-on-surface-variant/40">→</span>
-                      <span>
-                        {weekB?.label}: <strong className="text-on-surface">{formatBest(row.b)}</strong>
-                      </span>
+                    <div className="text-xs font-mono text-on-surface-variant">
+                      {row.a ? (
+                        <>
+                          {formatBest(row.a)} →{' '}
+                          <span className="text-on-surface">{formatBest(row.b)}</span>
+                        </>
+                      ) : (
+                        <span className="text-on-surface">{formatBest(row.b)}</span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="shrink-0 font-mono text-xs font-bold flex items-center gap-1.5">
+                  <div className="shrink-0 font-mono text-xs font-bold">
                     {row.status === 'improving' && (
-                      <span className="text-emerald-400 flex items-center gap-1">
-                        <TrendingUp className="w-3.5 h-3.5" />
-                        Improving{row.pct !== 0 ? ` (+${Math.abs(row.pct).toFixed(1)}%)` : ''}
+                      <span className="text-emerald-400">
+                        ↑ {row.pct > 0.05 ? `+${row.pct.toFixed(1)}%` : 'Up'}
                       </span>
                     )}
                     {row.status === 'backwards' && (
-                      <span className="text-error flex items-center gap-1">
-                        <TrendingDown className="w-3.5 h-3.5" />
-                        Backwards{row.pct !== 0 ? ` (${row.pct.toFixed(1)}%)` : ''}
+                      <span className="text-error">
+                        ↓ {row.pct < -0.05 ? `${row.pct.toFixed(1)}%` : 'Down'}
                       </span>
                     )}
                     {row.status === 'same' && (
-                      <span className="text-primary-container flex items-center gap-1">
-                        <Minus className="w-3.5 h-3.5" />
-                        Same
-                      </span>
+                      <span className="text-primary-container">= Same</span>
                     )}
-                    {row.status === 'only-b' && (
-                      <span className="text-on-surface-variant font-normal">
-                        Only in {weekB?.label}
-                      </span>
-                    )}
-                    {row.status === 'only-a' && (
-                      <span className="text-on-surface-variant font-normal">
-                        Not logged in {weekB?.label}
-                      </span>
+                    {row.status === 'new' && (
+                      <span className="text-on-surface-variant">First log</span>
                     )}
                   </div>
                 </div>
@@ -1630,4 +1650,5 @@ const WeeklyOverloadBox: React.FC<{ weeks: WeekBucket[] }> = ({ weeks }) => {
     </div>
   );
 };
+
 
