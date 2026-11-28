@@ -170,7 +170,7 @@ function parseWeightParts(raw: string | number | undefined): { value: number; un
   if (!isFinite(value) || value <= 0) return { value: 0, unit: 'kg' };
   const unitMatch = str.match(/\b(lbs?|kg)\b/i);
   const rawUnit = unitMatch ? unitMatch[1].toLowerCase() : 'kg';
-  const unit = rawUnit.startsWith('lb') ? 'lb' : 'kg';
+  const unit = rawUnit.startsWith('lb') ? 'lbs' : 'kg';
   return { value, unit };
 }
 
@@ -1513,7 +1513,7 @@ const CycleOverloadBox: React.FC<{
   useEffect(() => {
     const el = scrollRef.current;
     if (el && currentIdx >= 4) {
-      const colStep = window.innerWidth < 640 ? 58 : 80;
+      const colStep = window.innerWidth < 640 ? 70 : 84;
       el.scrollLeft = Math.max(0, (currentIdx - 3) * colStep);
     }
   }, [currentIdx]);
@@ -1529,7 +1529,7 @@ const CycleOverloadBox: React.FC<{
   const formatBest = (agg?: CycleExerciseAggregate) => {
     if (!agg) return 'Not Done';
     if (agg.bestSetWeight > 0) {
-      return `${agg.bestSetWeight}${agg.weightUnit}×${agg.bestSetReps}`;
+      return `${agg.bestSetWeight} ${agg.weightUnit} × ${agg.bestSetReps}`;
     }
     return `${agg.bestSetReps} reps`;
   };
@@ -1622,7 +1622,7 @@ const CycleOverloadBox: React.FC<{
                 <th
                   key={cycle.cycleKey}
                   scope="col"
-                  className={`min-w-[58px] sm:min-w-[78px] px-1 py-1.5 sm:px-2 sm:py-2 border-r border-b border-white/5 last:border-r-0 text-center align-middle ${
+                  className={`min-w-[70px] sm:min-w-[84px] px-1.5 py-1.5 sm:px-2 sm:py-2 border-r border-b border-white/5 last:border-r-0 text-center align-middle ${
                     cycle.isCurrent
                       ? 'bg-primary-container/10 ring-1 ring-inset ring-primary-container/40'
                       : cycle.isStarted
