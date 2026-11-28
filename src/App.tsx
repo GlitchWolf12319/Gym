@@ -43,7 +43,8 @@ import {
   Edit2,
   Play,
   Youtube,
-  X
+  X,
+  ClipboardList
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -73,6 +74,7 @@ import {
 import { PROGRAMS, Program, WEAKPOINT_MAPPING } from './data/programs';
 import { ExerciseVisual } from './components/ExerciseVisual';
 import { StatsView } from './components/StatsView';
+import { FullPlanView } from './components/FullPlanView';
 import { auth, db, googleProvider } from './firebase';
 import { 
   onAuthStateChanged, 
@@ -2284,13 +2286,13 @@ function App() {
       </div>
 
       {/* Top Navigation */}
-      <nav className="fixed top-0 w-full z-50 border-b border-primary-container/15 bg-background/80 backdrop-blur-xl flex justify-between items-center px-3 sm:px-4 md:px-8 py-3 md:py-4">
+      <nav className="fixed top-0 w-full z-50 border-b border-primary-container/15 bg-background/80 backdrop-blur-xl flex justify-between items-center px-3 sm:px-4 md:px-8 py-3 md:py-4 print:hidden">
         <div className="text-sm sm:text-xl md:text-2xl font-bold text-primary-container glow-text-primary font-sans font-semibold truncate mr-2">
           THE WOLF PROTOCOL
         </div>
         <div className="flex items-center gap-4">
           <div className="hidden md:flex space-x-8 font-sans font-semibold  text-sm ">
-            {['Daily Quest', 'Schedule', 'Stats', 'Video Library'].map((tab) => (
+            {['Daily Quest', 'Schedule', 'Full Plan', 'Stats', 'Video Library'].map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -2343,7 +2345,7 @@ function App() {
       {/* Main Content */}
       <>
           {/* Sidebar Navigation */}
-          <aside className={`hidden md:flex fixed left-0 top-0 h-full w-64 z-40 border-r border-primary-container/10 bg-surface-container-low flex-col py-20 px-4 transition-transform duration-300 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+          <aside className={`hidden md:flex fixed left-0 top-0 h-full w-64 z-40 border-r border-primary-container/10 bg-surface-container-low flex-col py-20 px-4 transition-transform duration-300 print:hidden ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
             <div className="mb-12 px-4">
               <div className="text-primary-container font-bold font-sans font-semibold text-sm  ">RANK: {currentRank.name}</div>
               <div className="text-on-surface-variant font-sans font-semibold text-xs ">{currentRank.title} ACTIVE</div>
@@ -2353,6 +2355,7 @@ function App() {
               {[
                 { name: 'Daily Quest', icon: Bolt },
                 { name: 'Schedule', icon: CalendarIcon },
+                { name: 'Full Plan', icon: ClipboardList },
                 { name: 'Stats', icon: BarChart3 },
                 { name: 'Video Library', icon: Play },
               ].map((item) => (
@@ -2404,7 +2407,7 @@ function App() {
           </aside>
 
           {/* Main Content */}
-          <main className="md:ml-64 pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 md:px-8">
+          <main className="md:ml-64 pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 md:px-8 print:ml-0 print:pt-0 print:pb-0 print:px-0">
         <div className="max-w-6xl mx-auto space-y-4 md:space-y-12">
           {activeTab === 'Daily Quest' && (
             <div className="space-y-4 sm:space-y-6">
@@ -3236,6 +3239,12 @@ function App() {
               archive={archive}
               workout={workout}
               programStartDate={selectedProgramId ? programStartDate : customScheduleStartDate}
+              totalCycles={(() => {
+                const prog = PROGRAMS.find(p => p.id === selectedProgramId);
+                if (prog?.totalWeeks) return prog.totalWeeks;
+                const schedWeeks = Object.keys(schedule).length;
+                return schedWeeks > 0 ? schedWeeks : 10;
+              })()}
               cycleLength={(() => {
                 const prog = PROGRAMS.find(p => p.id === selectedProgramId);
                 return prog ? Object.keys(prog.dayLabels || {}).length : 7;
@@ -3261,6 +3270,25 @@ function App() {
               }}
             />
           )}
+
+          {activeTab === 'Full Plan' && (() => {
+            const activeProgram = PROGRAMS.find(p => p.id === selectedProgramId);
+            const schedWeeks = Object.keys(schedule).length;
+            const totalCyclesCount = activeProgram?.totalWeeks || (schedWeeks > 0 ? schedWeeks : 10);
+            const cycleLen = activeProgram ? Object.keys(activeProgram.dayLabels || {}).length : 7;
+            return (
+              <FullPlanView
+                schedule={schedule}
+                program={activeProgram}
+                weakpointFocus={weakpointFocus}
+                programStartDate={selectedProgramId ? programStartDate : customScheduleStartDate}
+                dayMapping={dayMapping}
+                daysOrder={DAYS}
+                totalCycles={totalCyclesCount}
+                cycleLength={cycleLen}
+              />
+            );
+          })()}
 
           {activeTab === 'Video Library' && (
             <motion.div
@@ -4210,10 +4238,11 @@ function App() {
       </AnimatePresence>
 
       {/* Mobile Navigation */}
-      <div className="md:hidden fixed bottom-0 left-0 w-full bg-surface-container-low/95 backdrop-blur-lg border-t border-primary-container/15 flex justify-around px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-50">
+      <div className="md:hidden fixed bottom-0 left-0 w-full bg-surface-container-low/95 backdrop-blur-lg border-t border-primary-container/15 flex justify-around px-1.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-50 print:hidden">
         {[
           { icon: Bolt, label: 'Quest', tab: 'Daily Quest' },
           { icon: CalendarIcon, label: 'Schedule', tab: 'Schedule' },
+          { icon: ClipboardList, label: 'Plan', tab: 'Full Plan' },
           { icon: BarChart3, label: 'Stats', tab: 'Stats' },
           { icon: Play, label: 'Videos', tab: 'Video Library' },
         ].map((item) => (
@@ -4223,7 +4252,7 @@ function App() {
             className={`flex-1 flex flex-col items-center justify-center py-1 min-h-[44px] rounded-xl transition-all ${activeTab === item.tab ? 'text-primary-container' : 'text-on-surface-variant/60'}`}
           >
             <item.icon className={`w-5 h-5 ${activeTab === item.tab ? 'glow-primary scale-105' : ''}`} />
-            <span className="text-[11px] mt-1 font-sans font-semibold leading-none">{item.label}</span>
+            <span className="text-[10px] sm:text-[11px] mt-1 font-sans font-semibold leading-none">{item.label}</span>
           </button>
         ))}
       </div>

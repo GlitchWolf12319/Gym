@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
-import { Check, TrendingDown, TrendingUp, Minus, ArrowRight } from 'lucide-react';
+import { Check, TrendingDown, TrendingUp, Minus, Calendar as CalendarIcon } from 'lucide-react';
 import { format, parseISO, differenceInDays, addDays } from 'date-fns';
 import {
   ArchiveEntry,
@@ -95,12 +95,48 @@ interface StatsViewProps {
   archive: ArchiveEntry[];
   workout: WorkoutItem[];
   programStartDate: string;
+  totalCycles?: number;
   cycleLength?: number;
+}
+
+type ExerciseCategory = 'Chest' | 'Back' | 'Shoulders' | 'Arms' | 'Legs' | 'Core' | 'Other';
+
+const CATEGORY_ORDER: ExerciseCategory[] = [
+  'Chest',
+  'Back',
+  'Shoulders',
+  'Arms',
+  'Legs',
+  'Core',
+  'Other',
+];
+
+function categorizeExercise(target?: string, name?: string): ExerciseCategory {
+  const t = (target || '').toLowerCase();
+  const n = (name || '').toLowerCase();
+
+  if (/\bchest\b|\bpec\b/i.test(t)) return 'Chest';
+  if (/\bback\b|\blats?\b|\btraps?\b/i.test(t)) return 'Back';
+  if (/\bshoulder\b|\bdelt\b|\bneck\b/i.test(t)) return 'Shoulders';
+  if (/\barm|\bbicep|\btricep|\bforearm/i.test(t)) return 'Arms';
+  if (/\bleg|\bquad|\bham|\bglute|\bcalv|\bcalf|\babduct|\badduct/i.test(t)) return 'Legs';
+  if (/\babs?\b|\bcore\b/i.test(t)) return 'Core';
+
+  // Fallback on exercise name for custom/legacy logs or "Weak Point" targets
+  if (/\b(chest|pec|flye|fly|incline.*press|bench press|crossover)\b/i.test(n)) return 'Chest';
+  if (/\b(curl|bicep|tricep|pushdown|preacher|hammer|skull|overhead.*ext|dip)\b/i.test(n)) return 'Arms';
+  if (/\b(lat|row|pull-?up|chin-?up|pulldown|pull-?around|shrug|hyperextension|prayer)\b/i.test(n)) return 'Back';
+  if (/\b(shoulder|delt|lateral raise|face pull|arnold|upright row|neck)\b/i.test(n)) return 'Shoulders';
+  if (/\b(squat|leg|rdl|deadlift|calf|calves|hip thrust|abduct|adduct|lunge|nordic|sissy|press)\b/i.test(n)) return 'Legs';
+  if (/\b(ab|abs|crunch|plank|pallof|hanging.*raise)\b/i.test(n)) return 'Core';
+
+  return 'Other';
 }
 
 interface CycleExerciseAggregate {
   key: string;
   name: string;
+  category: ExerciseCategory;
   weightUnit: string;
   bestSetWeight: number;
   bestSetWeightKg: number;
@@ -113,8 +149,10 @@ interface CycleBucket {
   blockIndex: number;
   label: string;
   dateRange: string;
+  shortDateRange: string;
   sortTime: number;
   isCurrent: boolean;
+  isStarted: boolean;
   exercises: Record<string, CycleExerciseAggregate>;
 }
 
@@ -167,6 +205,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   archive,
   workout,
   programStartDate,
+  totalCycles = 10,
 }) => {
   const [todayStr, setTodayStr] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'));
   const [activeDate, setActiveDate] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'));
@@ -1147,18 +1186,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
         const todayDate = parseISO(todayStr);
         const diffToToday = differenceInDays(todayDate, anchorDate);
-
-        // Program has not started yet (future start date) -> no started cycles
-        if (diffToToday < 0) {
-          return (
-            <CycleOverloadBox
-              cycles={[]}
-              pendingStartLabel={format(anchorDate, 'MMM d, yyyy')}
-            />
-          );
-        }
-
-        const todayBlockIndex = Math.floor(diffToToday / CYCLE_DAYS);
+        const isProgramStarted = diffToToday >= 0;
+        const todayBlockIndex = isProgramStarted ? Math.floor(diffToToday / CYCLE_DAYS) : -1;
+        const cycleCount = Math.max(totalCycles || 10, todayBlockIndex + 1);
 
         // Combine archived workouts with today's live workout
         const sessionsByDate = new Map<string, WorkoutItem[]>();
@@ -1168,18 +1198,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
           }
         }
         if (workout.length > 0) {
-          const todayLive = workout.filter(
-            (ex) =>
-              ex.completed ||
-              (ex.setData &&
-                ex.setData.some(
-                  (s) =>
-                    parseWeightParts(s.weight).value > 0 && parseRepsValue(s.reps) > 0
-                ))
-          );
-          if (todayLive.length > 0) {
-            sessionsByDate.set(todayStr, todayLive);
-          }
+          const todayCompleted = workout.filter((ex) => ex.completed);
+          sessionsByDate.set(todayStr, todayCompleted);
         }
 
         const bucketsMap = new Map<number, CycleBucket>();
@@ -1192,461 +1212,560 @@ export const StatsView: React.FC<StatsViewProps> = ({
               cycleKey: `C-${blockIdx}`,
               blockIndex: blockIdx,
               label: `Cycle ${blockIdx + 1}`,
-              dateRange: `${format(startD, 'MMM d')} – ${format(endD, 'MMM d')}`,
+              dateRange: `${format(startD, 'MMM d')}–${format(endD, 'MMM d')}`,
+              shortDateRange: `${format(startD, 'M/d')}–${format(endD, 'M/d')}`,
               sortTime: startD.getTime(),
-              isCurrent: blockIdx === todayBlockIndex,
+              isCurrent: isProgramStarted && blockIdx === todayBlockIndex,
+              isStarted: isProgramStarted && blockIdx <= todayBlockIndex,
               exercises: {},
             });
           }
           return bucketsMap.get(blockIdx)!;
         };
 
-        // Always include the currently started cycle so restarting a program begins cleanly at Cycle 1
-        ensureBucket(todayBlockIndex);
+        // Pre-populate every cycle (Cycle 1..cycleCount), even cycles not started/done yet
+        for (let i = 0; i < cycleCount; i++) {
+          ensureBucket(i);
+        }
 
-        sessionsByDate.forEach((exercises, dateStr) => {
-          let entryDate: Date;
-          try {
-            entryDate = parseISO(dateStr);
-            if (isNaN(entryDate.getTime())) return;
-          } catch {
-            return;
-          }
-
-          const diffDays = differenceInDays(entryDate, anchorDate);
-          // Ignore workouts before the active program/workout start date and any future cycles
-          if (diffDays < 0) return;
-          const blockIndex = Math.floor(diffDays / CYCLE_DAYS);
-          if (blockIndex > todayBlockIndex) return;
-
-          const bucket = ensureBucket(blockIndex);
-
-          for (const ex of exercises) {
-            if (!ex.name) continue;
-            if (/warm-?up/i.test(ex.name)) continue;
-
-            const hasSetData = Boolean(ex.setData && ex.setData.length > 0);
-            const setsList = hasSetData
-              ? ex.setData!
-              : ex.completed
-                ? [{ weight: ex.weight, reps: ex.reps }]
-                : [];
-
-            const exDefaultWeight = parseWeightParts(ex.weight);
-            const exDefaultReps = parseRepsValue(ex.reps);
-
-            let bestW = 0;
-            let bestWKg = 0;
-            let bestR = 0;
-            let bestUnit = 'kg';
-            let bestE1RM = 0;
-            let foundValidSet = false;
-
-            for (const s of setsList) {
-              const setWeight = parseWeightParts(s.weight);
-              const useSetWeight =
-                setWeight.value > 0
-                  ? setWeight
-                  : ex.completed && exDefaultWeight.value > 0
-                    ? exDefaultWeight
-                    : { value: 0, unit: 'kg' };
-
-              let r = parseRepsValue(s.reps);
-              if (r <= 0 && ex.completed) r = exDefaultReps;
-
-              if (r <= 0) continue;
-              if (!ex.completed && useSetWeight.value <= 0) continue;
-
-              const wKg = toKg(useSetWeight.value, useSetWeight.unit);
-              const e1rm = computeE1RMKg(wKg, r);
-              foundValidSet = true;
-
-              const isBetter =
-                useSetWeight.value > 0
-                  ? e1rm > bestE1RM + 0.001 ||
-                    (Math.abs(e1rm - bestE1RM) <= 0.001 &&
-                      (wKg > bestWKg || (wKg === bestWKg && r > bestR)))
-                  : bestW === 0 && r > bestR;
-
-              if (isBetter) {
-                bestW = useSetWeight.value;
-                bestWKg = wKg;
-                bestR = r;
-                bestUnit = useSetWeight.unit;
-                bestE1RM = e1rm;
-              }
+        if (isProgramStarted) {
+          sessionsByDate.forEach((exercises, dateStr) => {
+            let entryDate: Date;
+            try {
+              entryDate = parseISO(dateStr);
+              if (isNaN(entryDate.getTime())) return;
+            } catch {
+              return;
             }
 
-            if (!foundValidSet) continue;
+            const diffDays = differenceInDays(entryDate, anchorDate);
+            // Ignore workouts before the active program/workout start date and any future cycles
+            if (diffDays < 0) return;
+            const blockIndex = Math.floor(diffDays / CYCLE_DAYS);
+            if (blockIndex > todayBlockIndex) return;
 
-            const exKey = ex.name.trim().toUpperCase();
-            const prevAgg = bucket.exercises[exKey];
+            const bucket = ensureBucket(blockIndex);
 
-            if (!prevAgg) {
-              bucket.exercises[exKey] = {
-                key: exKey,
-                name: ex.name,
-                weightUnit: bestUnit,
-                bestSetWeight: bestW,
-                bestSetWeightKg: bestWKg,
-                bestSetReps: bestR,
-                bestE1RMKg: bestE1RM,
-              };
-            } else {
-              const isBetterThanPrev =
-                bestW > 0
-                  ? bestE1RM > prevAgg.bestE1RMKg + 0.001 ||
-                    (Math.abs(bestE1RM - prevAgg.bestE1RMKg) <= 0.001 &&
-                      (bestWKg > prevAgg.bestSetWeightKg ||
-                        (bestWKg === prevAgg.bestSetWeightKg &&
-                          bestR > prevAgg.bestSetReps)))
-                  : prevAgg.bestSetWeight === 0 && bestR > prevAgg.bestSetReps;
+            for (const ex of exercises) {
+              if (!ex.name) continue;
+              // Only track exercises that were actually saved/completed
+              if (!ex.completed) continue;
+              if (/warm-?up/i.test(ex.name)) continue;
 
-              if (isBetterThanPrev) {
-                prevAgg.weightUnit = bestUnit;
-                prevAgg.bestSetWeight = bestW;
-                prevAgg.bestSetWeightKg = bestWKg;
-                prevAgg.bestSetReps = bestR;
-                prevAgg.bestE1RMKg = bestE1RM;
+              const hasSetData = Boolean(ex.setData && ex.setData.length > 0);
+              const setsList = hasSetData
+                ? ex.setData!
+                : [{ weight: ex.weight, reps: ex.reps }];
+
+              const exDefaultWeight = parseWeightParts(ex.weight);
+              const exDefaultReps = parseRepsValue(ex.reps);
+
+              let bestW = 0;
+              let bestWKg = 0;
+              let bestR = 0;
+              let bestUnit = 'kg';
+              let bestE1RM = 0;
+              let foundValidSet = false;
+
+              for (const s of setsList) {
+                const setWeight = parseWeightParts(s.weight);
+                const useSetWeight =
+                  setWeight.value > 0
+                    ? setWeight
+                    : exDefaultWeight.value > 0
+                      ? exDefaultWeight
+                      : { value: 0, unit: 'kg' };
+
+                let r = parseRepsValue(s.reps);
+                if (r <= 0) r = exDefaultReps;
+
+                if (r <= 0) continue;
+
+                const wKg = toKg(useSetWeight.value, useSetWeight.unit);
+                const e1rm = computeE1RMKg(wKg, r);
+                foundValidSet = true;
+
+                const isBetter =
+                  useSetWeight.value > 0
+                    ? e1rm > bestE1RM + 0.001 ||
+                      (Math.abs(e1rm - bestE1RM) <= 0.001 &&
+                        (wKg > bestWKg || (wKg === bestWKg && r > bestR)))
+                    : bestW === 0 && r > bestR;
+
+                if (isBetter) {
+                  bestW = useSetWeight.value;
+                  bestWKg = wKg;
+                  bestR = r;
+                  bestUnit = useSetWeight.unit;
+                  bestE1RM = e1rm;
+                }
+              }
+
+              if (!foundValidSet) continue;
+
+              const exKey = ex.name.trim().toUpperCase();
+              const prevAgg = bucket.exercises[exKey];
+              const category = categorizeExercise(ex.target, ex.name);
+
+              if (!prevAgg) {
+                bucket.exercises[exKey] = {
+                  key: exKey,
+                  name: ex.name,
+                  category,
+                  weightUnit: bestUnit,
+                  bestSetWeight: bestW,
+                  bestSetWeightKg: bestWKg,
+                  bestSetReps: bestR,
+                  bestE1RMKg: bestE1RM,
+                };
+              } else {
+                const isBetterThanPrev =
+                  bestW > 0
+                    ? bestE1RM > prevAgg.bestE1RMKg + 0.001 ||
+                      (Math.abs(bestE1RM - prevAgg.bestE1RMKg) <= 0.001 &&
+                        (bestWKg > prevAgg.bestSetWeightKg ||
+                          (bestWKg === prevAgg.bestSetWeightKg &&
+                            bestR > prevAgg.bestSetReps)))
+                    : prevAgg.bestSetWeight === 0 && bestR > prevAgg.bestSetReps;
+
+                if (isBetterThanPrev) {
+                  prevAgg.weightUnit = bestUnit;
+                  prevAgg.bestSetWeight = bestW;
+                  prevAgg.bestSetWeightKg = bestWKg;
+                  prevAgg.bestSetReps = bestR;
+                  prevAgg.bestE1RMKg = bestE1RM;
+                }
               }
             }
-          }
-        });
+          });
+        }
 
-        const cycles = Array.from(bucketsMap.values())
-          .filter((c) => Object.keys(c.exercises).length > 0 || c.isCurrent)
-          .sort((a, b) => a.blockIndex - b.blockIndex);
+        const cycles = Array.from(bucketsMap.values()).sort(
+          (a, b) => a.blockIndex - b.blockIndex
+        );
 
-        return <CycleOverloadBox cycles={cycles} />;
+        return (
+          <CycleOverloadBox
+            cycles={cycles}
+            pendingStartLabel={!isProgramStarted ? format(anchorDate, 'MMM d, yyyy') : undefined}
+          />
+        );
       })()}
     </motion.div>
   );
 };
 
+type CellStatus = 'improving' | 'backwards' | 'same' | 'first';
+
+function compareCycleLifts(
+  prev: CycleExerciseAggregate | undefined,
+  curr: CycleExerciseAggregate
+): { status: CellStatus; pct: number } {
+  if (!prev) {
+    return { status: 'first', pct: 0 };
+  }
+
+  let pct = 0;
+  let status: 'improving' | 'backwards' | 'same' = 'same';
+
+  if (prev.bestSetWeight > 0 && curr.bestSetWeight > 0) {
+    if (
+      Math.abs(prev.bestSetWeightKg - curr.bestSetWeightKg) < 0.001 &&
+      prev.bestSetReps === curr.bestSetReps
+    ) {
+      pct = 0;
+      status = 'same';
+    } else if (prev.bestE1RMKg > 0) {
+      pct = ((curr.bestE1RMKg - prev.bestE1RMKg) / prev.bestE1RMKg) * 100;
+      if (pct > 0.05) status = 'improving';
+      else if (pct < -0.05) status = 'backwards';
+    }
+  } else if (prev.bestSetWeight === 0 && curr.bestSetWeight > 0) {
+    status = 'improving';
+    pct = 0;
+  } else if (prev.bestSetWeight > 0 && curr.bestSetWeight === 0) {
+    status = 'backwards';
+    pct = 0;
+  } else {
+    if (prev.bestSetReps > 0) {
+      pct = ((curr.bestSetReps - prev.bestSetReps) / prev.bestSetReps) * 100;
+    }
+    if (curr.bestSetReps > prev.bestSetReps) status = 'improving';
+    else if (curr.bestSetReps < prev.bestSetReps) status = 'backwards';
+  }
+
+  return { status, pct };
+}
+
+interface CycleGridCell {
+  agg?: CycleExerciseAggregate;
+  status: CellStatus | 'not_done' | 'upcoming';
+  pct: number;
+}
+
+interface CycleGridRow {
+  key: string;
+  name: string;
+  category: ExerciseCategory;
+  cells: CycleGridCell[];
+  latestStatus: CellStatus;
+  lastCycleIndex: number;
+}
+
 const CycleOverloadBox: React.FC<{
   cycles: CycleBucket[];
   pendingStartLabel?: string;
 }> = ({ cycles, pendingStartLabel }) => {
-  const [cycleAKey, setCycleAKey] = useState<string>('');
-  const [cycleBKey, setCycleBKey] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'improved' | 'down' | 'all'>('improved');
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [selectedCategory, setSelectedCategory] = useState<'All' | ExerciseCategory>('All');
 
-  useEffect(() => {
-    if (cycles.length === 0) return;
-    const currentIdx = cycles.findIndex((c) => c.isCurrent);
-    const defaultBIdx = currentIdx >= 0 ? currentIdx : cycles.length - 1;
-    const defaultAIdx = defaultBIdx > 0 ? defaultBIdx - 1 : 0;
+  const gridRows = useMemo<CycleGridRow[]>(() => {
+    if (cycles.length === 0) return [];
 
-    if (!cycleBKey || !cycles.some((c) => c.cycleKey === cycleBKey)) {
-      setCycleBKey(cycles[defaultBIdx].cycleKey);
-    }
-    if (!cycleAKey || !cycles.some((c) => c.cycleKey === cycleAKey)) {
-      setCycleAKey(cycles[defaultAIdx].cycleKey);
-    }
-  }, [cycles, cycleAKey, cycleBKey]);
-
-  const cycleB =
-    cycles.find((c) => c.cycleKey === cycleBKey) || cycles[cycles.length - 1];
-  const cycleBIndex = cycleB ? cycles.findIndex((c) => c.cycleKey === cycleB.cycleKey) : -1;
-  const fallbackA = cycleBIndex > 0 ? cycles[cycleBIndex - 1] : cycles[0];
-  const cycleA = cycles.find((c) => c.cycleKey === cycleAKey) || fallbackA;
-
-  // Only examine exercises actually performed in the selected/current 10-day cycle (cycleB)
-  const currentExercises = useMemo(() => {
-    if (!cycleB) return [];
-
-    return Object.keys(cycleB.exercises)
-      .map((exKey) => {
-        const b = cycleB.exercises[exKey];
-        const a = cycleA && cycleA.cycleKey !== cycleB.cycleKey ? cycleA.exercises[exKey] : undefined;
-        if (!a) {
-          return {
-            key: b.key,
-            name: b.name,
-            a: undefined,
-            b,
-            pct: 0,
-            status: 'new' as const,
-          };
+    // Gather only exercises that were saved/completed in at least one started cycle
+    const metaByKey = new Map<string, { name: string; category: ExerciseCategory }>();
+    for (const cycle of cycles) {
+      const keys = Object.keys(cycle.exercises);
+      for (const k of keys) {
+        const agg = cycle.exercises[k];
+        const existing = metaByKey.get(k);
+        if (!existing) {
+          metaByKey.set(k, { name: agg.name, category: agg.category });
+        } else if (existing.category === 'Other' && agg.category !== 'Other') {
+          metaByKey.set(k, { name: existing.name, category: agg.category });
         }
+      }
+    }
 
-        let pct = 0;
-        let status: 'improving' | 'backwards' | 'same' = 'same';
+    const rows: CycleGridRow[] = [];
 
-        if (a.bestSetWeight > 0 && b.bestSetWeight > 0) {
-          if (
-            Math.abs(a.bestSetWeightKg - b.bestSetWeightKg) < 0.001 &&
-            a.bestSetReps === b.bestSetReps
-          ) {
-            pct = 0;
-            status = 'same';
-          } else if (a.bestE1RMKg > 0) {
-            pct = ((b.bestE1RMKg - a.bestE1RMKg) / a.bestE1RMKg) * 100;
-            if (pct > 0.05) status = 'improving';
-            else if (pct < -0.05) status = 'backwards';
-          }
-        } else if (a.bestSetWeight === 0 && b.bestSetWeight > 0) {
-          status = 'improving';
-          pct = 0;
-        } else if (a.bestSetWeight > 0 && b.bestSetWeight === 0) {
-          status = 'backwards';
-          pct = 0;
-        } else {
-          if (a.bestSetReps > 0) {
-            pct = ((b.bestSetReps - a.bestSetReps) / a.bestSetReps) * 100;
-          }
-          if (b.bestSetReps > a.bestSetReps) status = 'improving';
-          else if (b.bestSetReps < a.bestSetReps) status = 'backwards';
+    metaByKey.forEach((meta, key) => {
+      let lastAgg: CycleExerciseAggregate | undefined;
+      let latestStatus: CellStatus = 'first';
+      let lastCycleIndex = -1;
+
+      const cells: CycleGridCell[] = cycles.map((cycle, idx) => {
+        if (!cycle.isStarted) {
+          return { status: 'upcoming', pct: 0 };
         }
-
-        return {
-          key: b.key,
-          name: b.name,
-          a,
-          b,
-          pct,
-          status,
-        };
-      })
-      .sort((x, y) => {
-        const rank = (s: string) =>
-          s === 'improving' ? 0 : s === 'backwards' ? 1 : s === 'same' ? 2 : 3;
-        const diff = rank(x.status) - rank(y.status);
-        return diff !== 0 ? diff : y.pct - x.pct;
+        const curr = cycle.exercises[key];
+        if (!curr) {
+          return { status: 'not_done', pct: 0 };
+        }
+        const { status, pct } = compareCycleLifts(lastAgg, curr);
+        lastAgg = curr;
+        latestStatus = status;
+        lastCycleIndex = idx;
+        return { agg: curr, status, pct };
       });
-  }, [cycleA, cycleB]);
 
-  const improvedRows = currentExercises.filter((r) => r.status === 'improving');
-  const downRows = currentExercises.filter((r) => r.status === 'backwards');
-  const backwardsCount = downRows.length;
-  const comparableCount = currentExercises.filter((r) => r.status !== 'new').length;
-  const activeViewMode = viewMode === 'down' && backwardsCount === 0 ? 'improved' : viewMode;
-  const visibleRows =
-    activeViewMode === 'improved'
-      ? improvedRows
-      : activeViewMode === 'down'
-        ? downRows
-        : currentExercises;
+      rows.push({
+        key,
+        name: meta.name,
+        category: meta.category,
+        cells,
+        latestStatus,
+        lastCycleIndex,
+      });
+    });
+
+    const rank = (s: CellStatus) =>
+      s === 'improving' ? 0 : s === 'backwards' ? 1 : s === 'same' ? 2 : 3;
+
+    rows.sort((a, b) => {
+      const catDiff =
+        CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category);
+      if (catDiff !== 0) return catDiff;
+      if (b.lastCycleIndex !== a.lastCycleIndex) {
+        return b.lastCycleIndex - a.lastCycleIndex;
+      }
+      const rDiff = rank(a.latestStatus) - rank(b.latestStatus);
+      if (rDiff !== 0) return rDiff;
+      return a.name.localeCompare(b.name);
+    });
+
+    return rows;
+  }, [cycles]);
+
+  const availableCategories = useMemo<ExerciseCategory[]>(() => {
+    const present = new Set<ExerciseCategory>();
+    for (const r of gridRows) present.add(r.category);
+    return CATEGORY_ORDER.filter((c) => present.has(c));
+  }, [gridRows]);
+
+  const activeCategory =
+    selectedCategory !== 'All' && !availableCategories.includes(selectedCategory)
+      ? 'All'
+      : selectedCategory;
+
+  const groupedSections = useMemo(() => {
+    const cats =
+      activeCategory === 'All' ? availableCategories : [activeCategory];
+    return cats
+      .map((cat) => ({
+        category: cat,
+        rows: gridRows.filter((r) => r.category === cat),
+      }))
+      .filter((s) => s.rows.length > 0);
+  }, [activeCategory, availableCategories, gridRows]);
+
+  const currentIdx = cycles.findIndex((c) => c.isCurrent);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && currentIdx >= 4) {
+      const colStep = window.innerWidth < 640 ? 58 : 80;
+      el.scrollLeft = Math.max(0, (currentIdx - 3) * colStep);
+    }
+  }, [currentIdx]);
+
+  const startedCount = cycles.filter((c) => c.isStarted).length;
+  const visibleRows = useMemo(
+    () => groupedSections.flatMap((s) => s.rows),
+    [groupedSections]
+  );
+  const improvedCount = visibleRows.filter((r) => r.latestStatus === 'improving').length;
+  const downCount = visibleRows.filter((r) => r.latestStatus === 'backwards').length;
 
   const formatBest = (agg?: CycleExerciseAggregate) => {
-    if (!agg) return '--';
+    if (!agg) return 'Not Done';
     if (agg.bestSetWeight > 0) {
-      return `${agg.bestSetWeight}${agg.weightUnit} × ${agg.bestSetReps}`;
+      return `${agg.bestSetWeight}${agg.weightUnit}×${agg.bestSetReps}`;
     }
     return `${agg.bestSetReps} reps`;
   };
 
   return (
-    <div className="bg-surface-container-low border border-white/5 p-3.5 sm:p-4 md:p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 className="font-sans font-semibold text-base md:text-lg font-bold text-on-surface">
-            10-Day Cycle Progress
+    <div className="bg-surface-container-low border border-white/5 p-2 sm:p-4 md:p-5 space-y-2.5 sm:space-y-3">
+      <div className="flex flex-wrap items-start sm:items-center justify-between gap-2 px-0.5 sm:px-0">
+        <div className="min-w-0">
+          <h3 className="font-sans font-semibold text-xs sm:text-base md:text-lg font-bold text-primary-container flex items-center gap-1.5 sm:gap-2">
+            <CalendarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5 shrink-0" />
+            <span>10-Day Cycle Progress</span>
           </h3>
-          {cycleB && (
-            <p className="text-[11px] font-mono text-on-surface-variant">
-              {cycleB.label} · {cycleB.dateRange}
-            </p>
-          )}
+          <p className="text-[10px] sm:text-[11px] font-mono text-on-surface-variant mt-0.5">
+            {pendingStartLabel
+              ? `Cycle 1 starts on ${pendingStartLabel} · ${cycles.length} cycles`
+              : `${startedCount} of ${cycles.length} cycles started · Grouped by muscle`}
+          </p>
         </div>
 
-        <div className="flex flex-col xs:flex-row sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
-          {cycles.length >= 2 && cycleA && cycleB && (
-            <div className="flex items-center gap-1.5 w-full sm:w-auto">
-              <select
-                value={cycleA.cycleKey}
-                onChange={(e) => setCycleAKey(e.target.value)}
-                aria-label="Previous 10-day cycle"
-                className="flex-1 sm:flex-none bg-surface-container-high border border-white/10 rounded-xl px-2.5 py-2 text-xs font-mono font-semibold text-on-surface focus:border-primary-container outline-none min-h-[40px]"
-              >
-                {cycles.map((c) => (
-                  <option key={c.cycleKey} value={c.cycleKey}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              <ArrowRight className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
-              <select
-                value={cycleB.cycleKey}
-                onChange={(e) => setCycleBKey(e.target.value)}
-                aria-label="Current 10-day cycle"
-                className="flex-1 sm:flex-none bg-surface-container-high border border-primary-container/40 rounded-xl px-2.5 py-2 text-xs font-mono font-semibold text-primary-container focus:border-primary-container outline-none min-h-[40px]"
-              >
-                {cycles.map((c) => (
-                  <option key={c.cycleKey} value={c.cycleKey}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {cycles.length >= 2 && currentExercises.length > 0 && (
-            <div className="flex items-center bg-surface-container-high border border-white/10 rounded-xl p-1 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setViewMode('improved')}
-                className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold transition-colors min-h-[34px] ${
-                  activeViewMode === 'improved'
-                    ? 'bg-emerald-500/20 text-emerald-400'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                Improved ({improvedRows.length})
-              </button>
-              {backwardsCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setViewMode('down')}
-                  className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold transition-colors min-h-[34px] ${
-                    activeViewMode === 'down'
-                      ? 'bg-error/20 text-error'
-                      : 'text-error/80 hover:text-error'
-                  }`}
-                >
-                  Down ({backwardsCount})
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setViewMode('all')}
-                className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold transition-colors min-h-[34px] ${
-                  activeViewMode === 'all'
-                    ? 'bg-primary-container/20 text-primary-container'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                All Done ({currentExercises.length})
-              </button>
-            </div>
-          )}
-        </div>
+        {startedCount >= 2 && visibleRows.length > 0 && (
+          <div className="flex items-center gap-2 sm:gap-3 text-[10px] sm:text-xs font-mono font-semibold shrink-0">
+            {improvedCount > 0 ? (
+              <span className="text-emerald-400 flex items-center gap-1">
+                <TrendingUp className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                {improvedCount} up
+              </span>
+            ) : (
+              <span className="text-on-surface-variant flex items-center gap-1">
+                <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary-container" />
+                No gains yet
+              </span>
+            )}
+            {downCount > 0 && (
+              <span className="text-error flex items-center gap-1">
+                <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                {downCount} down
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
-      {cycles.length === 0 ? (
-        <div className="bg-background/60 border border-white/5 rounded-2xl p-6 text-center text-xs text-on-surface-variant">
-          {pendingStartLabel
-            ? `Cycle 1 starts on ${pendingStartLabel}.`
-            : 'Log workouts in this 10-day cycle to see your progressive overload.'}
+      {availableCategories.length > 1 && (
+        <div className="flex flex-wrap gap-1 px-0.5 sm:px-0">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('All')}
+            className={`px-2 py-1 text-[10px] sm:text-[11px] font-mono font-semibold border transition-colors ${
+              activeCategory === 'All'
+                ? 'border-primary-container/50 bg-primary-container/15 text-primary-container'
+                : 'border-white/10 bg-surface-container-high/40 text-on-surface-variant hover:text-on-surface'
+            }`}
+          >
+            All ({gridRows.length})
+          </button>
+          {availableCategories.map((cat) => {
+            const count = gridRows.filter((r) => r.category === cat).length;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-2 py-1 text-[10px] sm:text-[11px] font-mono font-semibold border transition-colors ${
+                  activeCategory === cat
+                    ? 'border-primary-container/50 bg-primary-container/15 text-primary-container'
+                    : 'border-white/10 bg-surface-container-high/40 text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                {cat} ({count})
+              </button>
+            );
+          })}
         </div>
-      ) : cycles.length === 1 ? (
-        <div className="space-y-3">
-          <div className="bg-background/60 border border-white/5 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-bold text-primary-container">{cycles[0].label}</span>
-            <span className="text-xs font-mono text-on-surface-variant">
-              {currentExercises.length} done · Log Cycle 2 to track improvements
-            </span>
-          </div>
-          {currentExercises.length > 0 && (
-            <div className="divide-y divide-white/5 max-h-[260px] overflow-y-auto pr-1 custom-scrollbar">
-              {currentExercises.map((row) => (
-                <div key={row.key} className="py-2.5 flex items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-on-surface truncate">{row.name}</span>
-                  <span className="text-xs font-mono text-primary-container shrink-0">
-                    {formatBest(row.b)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : (
-        <>
-          {/* Compact Summary Strip */}
-          {cycleA && cycleB && (
-            <div className="bg-background/60 border border-white/5 rounded-2xl px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                {improvedRows.length > 0 && improvedRows.length >= backwardsCount ? (
-                  <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
-                ) : backwardsCount > improvedRows.length ? (
-                  <TrendingDown className="w-4 h-4 text-error shrink-0" />
-                ) : (
-                  <Minus className="w-4 h-4 text-primary-container shrink-0" />
-                )}
-                <span className="text-sm font-bold text-on-surface">
-                  {improvedRows.length > 0 ? (
-                    <span className="text-emerald-400">
-                      {improvedRows.length} Improved
-                    </span>
-                  ) : comparableCount > 0 ? (
-                    <span className="text-on-surface-variant">No gains yet</span>
-                  ) : (
-                    <span className="text-on-surface-variant">No matching lifts yet</span>
-                  )}
-                  <span className="text-xs font-mono font-normal text-on-surface-variant ml-2">
-                    ({currentExercises.length} done in {cycleB.label})
-                  </span>
-                </span>
-              </div>
-
-              {backwardsCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setViewMode(viewMode === 'down' ? 'all' : 'down')}
-                  className="text-xs font-mono text-error font-semibold shrink-0 underline decoration-error/40 underline-offset-2 hover:text-error/80 transition-colors"
-                >
-                  {backwardsCount} down
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Exercise Rows (only exercises done in cycleB) */}
-          {visibleRows.length === 0 ? (
-            <div className="bg-background/60 border border-white/5 rounded-2xl p-5 text-center text-xs text-on-surface-variant">
-              {currentExercises.length === 0
-                ? `No exercises logged yet in ${cycleB?.label}.`
-                : comparableCount === 0
-                  ? `${currentExercises.length} exercise${currentExercises.length === 1 ? '' : 's'} logged in ${cycleB?.label}, none matched ${cycleA?.label} yet. Tap All Done to view.`
-                  : `No improvements over ${cycleA?.label} yet. Tap All Done to see all ${currentExercises.length} exercises done.`}
-            </div>
-          ) : (
-            <div className="divide-y divide-white/5 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
-              {visibleRows.map((row) => (
-                <div
-                  key={row.key}
-                  className="py-2.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-on-surface truncate">
-                      {row.name}
-                    </div>
-                    <div className="text-xs font-mono text-on-surface-variant">
-                      {row.a ? (
-                        <>
-                          {formatBest(row.a)} →{' '}
-                          <span className="text-on-surface">{formatBest(row.b)}</span>
-                        </>
-                      ) : (
-                        <span className="text-on-surface">{formatBest(row.b)}</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 font-mono text-xs font-bold">
-                    {row.status === 'improving' && (
-                      <span className="text-emerald-400">
-                        ↑ {row.pct > 0.05 ? `+${row.pct.toFixed(1)}%` : 'Up'}
-                      </span>
-                    )}
-                    {row.status === 'backwards' && (
-                      <span className="text-error">
-                        ↓ {row.pct < -0.05 ? `${row.pct.toFixed(1)}%` : 'Down'}
-                      </span>
-                    )}
-                    {row.status === 'same' && (
-                      <span className="text-primary-container">= Same</span>
-                    )}
-                    {row.status === 'new' && (
-                      <span className="text-on-surface-variant">First log</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
       )}
+
+      <div
+        ref={scrollRef}
+        className="border border-white/5 bg-outline-variant/10 overflow-x-auto custom-scrollbar max-h-[460px] sm:max-h-[520px] overflow-y-auto"
+      >
+        <table className="w-full border-collapse text-left">
+          <thead className="sticky top-0 z-20 bg-surface-container-low">
+            <tr>
+              <th
+                scope="col"
+                className="sticky left-0 z-30 bg-surface-container-low w-[86px] min-w-[86px] max-w-[86px] sm:w-[155px] sm:min-w-[155px] sm:max-w-[155px] px-1.5 py-1.5 sm:px-2.5 sm:py-2 border-r border-b border-white/5 font-label text-[9.5px] sm:text-[11px] text-on-surface-variant uppercase tracking-wider align-middle"
+              >
+                Exercise
+              </th>
+              {cycles.map((cycle) => (
+                <th
+                  key={cycle.cycleKey}
+                  scope="col"
+                  className={`min-w-[58px] sm:min-w-[78px] px-1 py-1.5 sm:px-2 sm:py-2 border-r border-b border-white/5 last:border-r-0 text-center align-middle ${
+                    cycle.isCurrent
+                      ? 'bg-primary-container/10 ring-1 ring-inset ring-primary-container/40'
+                      : cycle.isStarted
+                        ? 'bg-surface-container-low'
+                        : 'bg-surface-container-low/60'
+                  }`}
+                >
+                  <div
+                    className={`font-mono text-[9.5px] sm:text-[11px] font-bold leading-tight whitespace-nowrap ${
+                      cycle.isCurrent
+                        ? 'text-primary-container'
+                        : cycle.isStarted
+                          ? 'text-on-surface'
+                          : 'text-on-surface-variant/60'
+                    }`}
+                  >
+                    {cycle.label}
+                  </div>
+                  <div className="sm:hidden font-mono text-[8px] font-normal text-on-surface-variant/75 mt-0.5 leading-tight whitespace-nowrap tracking-tighter">
+                    {cycle.shortDateRange}
+                  </div>
+                  <div className="hidden sm:block font-mono text-[9px] font-normal text-on-surface-variant/75 mt-0.5 leading-tight whitespace-nowrap tracking-tight">
+                    {cycle.dateRange}
+                  </div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+
+          <tbody>
+            {groupedSections.length === 0 ? (
+              <tr>
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 bg-surface-container-low w-[86px] min-w-[86px] max-w-[86px] sm:w-[155px] sm:min-w-[155px] sm:max-w-[155px] px-1.5 py-2 sm:px-2.5 sm:py-2 border-r border-b border-white/5 text-[10px] sm:text-xs font-semibold text-on-surface-variant"
+                >
+                  {pendingStartLabel ? 'Waiting to start' : 'No saved lifts yet'}
+                </th>
+                {cycles.map((cycle) => (
+                  <td
+                    key={`empty-${cycle.cycleKey}`}
+                    className={`px-1 py-2 sm:px-2 sm:py-2 border-r border-b border-white/5 last:border-r-0 text-center font-mono text-[9px] sm:text-[10px] italic ${
+                      cycle.isCurrent
+                        ? 'bg-primary-container/[0.04] text-on-surface-variant/60'
+                        : 'bg-surface-container-low/60 text-on-surface-variant/40'
+                    }`}
+                  >
+                    Not Done
+                  </td>
+                ))}
+              </tr>
+            ) : (
+              groupedSections.map((section) => (
+                <React.Fragment key={section.category}>
+                  {activeCategory === 'All' && (
+                    <tr>
+                      <th
+                        scope="row"
+                        className="sticky left-0 z-10 bg-surface-container-high w-[86px] min-w-[86px] max-w-[86px] sm:w-[155px] sm:min-w-[155px] sm:max-w-[155px] px-1.5 py-1 sm:px-2.5 sm:py-1.5 border-r border-b border-white/10 text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider text-primary-container text-left"
+                      >
+                        {section.category} ({section.rows.length})
+                      </th>
+                      <td
+                        colSpan={cycles.length}
+                        className="bg-surface-container-high/40 border-b border-white/10"
+                      />
+                    </tr>
+                  )}
+
+                  {section.rows.map((row) => (
+                    <tr key={row.key}>
+                      <th
+                        scope="row"
+                        className="sticky left-0 z-10 bg-surface-container-low w-[86px] min-w-[86px] max-w-[86px] sm:w-[155px] sm:min-w-[155px] sm:max-w-[155px] px-1.5 py-1.5 sm:px-2.5 sm:py-2 border-r border-b border-white/5 align-middle text-left"
+                      >
+                        <div
+                          className="text-[10px] sm:text-xs font-semibold text-on-surface leading-tight line-clamp-2 break-words"
+                          title={row.name}
+                        >
+                          {row.name}
+                        </div>
+                      </th>
+
+                      {row.cells.map((cell, idx) => {
+                        const cycle = cycles[idx];
+                        return (
+                          <td
+                            key={`${row.key}-${cycle.cycleKey}`}
+                            className={`px-1 py-1.5 sm:px-1.5 sm:py-2 border-r border-b border-white/5 last:border-r-0 text-center align-middle font-mono whitespace-nowrap ${
+                              cycle.isCurrent
+                                ? 'bg-primary-container/[0.04]'
+                                : cycle.isStarted
+                                  ? 'bg-surface-container-low'
+                                  : 'bg-surface-container-low/50'
+                            }`}
+                          >
+                            {cell.status === 'upcoming' ? (
+                              <span className="text-[9px] sm:text-[10px] text-on-surface-variant/35 italic">
+                                Not Done
+                              </span>
+                            ) : cell.status === 'not_done' ? (
+                              <span className="text-[9px] sm:text-[10px] text-on-surface-variant/50 italic">
+                                Not Done
+                              </span>
+                            ) : (
+                              <div className="flex flex-col items-center justify-center leading-tight">
+                                <span className="text-[10px] sm:text-xs font-bold text-on-surface tracking-tight sm:tracking-normal">
+                                  {formatBest(cell.agg)}
+                                </span>
+                                {cell.status === 'improving' && (
+                                  <span className="text-[9px] sm:text-[10px] font-bold text-emerald-400 mt-0.5">
+                                    ↑{cell.pct > 0.05 ? `+${cell.pct.toFixed(1)}%` : ' Up'}
+                                  </span>
+                                )}
+                                {cell.status === 'backwards' && (
+                                  <span className="text-[9px] sm:text-[10px] font-bold text-error mt-0.5">
+                                    ↓{cell.pct < -0.05 ? `${cell.pct.toFixed(1)}%` : ' Down'}
+                                  </span>
+                                )}
+                                {cell.status === 'same' && (
+                                  <span className="text-[9px] sm:text-[10px] font-semibold text-primary-container mt-0.5">
+                                    =Same
+                                  </span>
+                                )}
+                                {cell.status === 'first' && startedCount > 1 && (
+                                  <span className="text-[8.5px] sm:text-[9.5px] text-on-surface-variant/60 mt-0.5">
+                                    <span className="sm:hidden">Base</span>
+                                    <span className="hidden sm:inline">Baseline</span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </React.Fragment>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };
